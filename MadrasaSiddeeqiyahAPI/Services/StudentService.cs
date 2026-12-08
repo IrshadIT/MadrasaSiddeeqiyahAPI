@@ -54,8 +54,11 @@ namespace MadrasaSiddeeqiyahAPI.Services
 
             var totalCount = await query.CountAsync();
 
-            var pageSize = queryParams.PageSize <= 0 ? 10 : queryParams.PageSize;
+            var pageSize = queryParams.PageSize <= 0
+                ? 10
+                : Math.Min(queryParams.PageSize, 100);
             var pageNumber = queryParams.PageNumber <= 0 ? 1 : queryParams.PageNumber;
+            pageNumber = Math.Min(pageNumber, int.MaxValue / pageSize);
 
             var items = await query
                 .OrderByDescending(s => s.ApplicationDate)
@@ -97,6 +100,11 @@ namespace MadrasaSiddeeqiyahAPI.Services
 
         public async Task<StudentReadDto> CreateStudentAsync(StudentCreateDto studentDto)
         {
+            if (!AadhaarValidator.IsValidForStorage(studentDto.AadhaarNumber))
+            {
+                throw new ArgumentException("Aadhaar must be empty or pass format and checksum validation.", nameof(studentDto));
+            }
+
             var student = new Student
             {
                 FullName = studentDto.FullName,
@@ -105,8 +113,8 @@ namespace MadrasaSiddeeqiyahAPI.Services
                 Course = studentDto.Course,
                 HostelRequired = studentDto.HostelRequired,
                 AadhaarNumber = AadhaarValidator.Mask(studentDto.AadhaarNumber),
-                IsAadhaarVerified = studentDto.IsAadhaarVerified,
-                AadhaarVerifiedAt = studentDto.IsAadhaarVerified ? (studentDto.AadhaarVerifiedAt ?? DateTime.UtcNow) : null,
+                IsAadhaarVerified = false,
+                AadhaarVerifiedAt = null,
                 ApplicationDate = DateTime.UtcNow,
                 Status = "Pending"
             };
@@ -119,6 +127,16 @@ namespace MadrasaSiddeeqiyahAPI.Services
 
         public async Task<bool> UpdateStudentAsync(int id, StudentUpdateDto studentDto)
         {
+            if (!AadhaarValidator.IsValidForStorage(studentDto.AadhaarNumber))
+            {
+                throw new ArgumentException("Aadhaar must be empty, masked, or pass format and checksum validation.", nameof(studentDto));
+            }
+
+            if (!StudentStatuses.IsValid(studentDto.Status))
+            {
+                throw new ArgumentException("Status must be Pending, Approved, or Rejected.", nameof(studentDto));
+            }
+
             var student = await _context.Students.FindAsync(id);
             if (student == null)
             {
@@ -132,10 +150,11 @@ namespace MadrasaSiddeeqiyahAPI.Services
             student.HostelRequired = studentDto.HostelRequired;
             if (!string.IsNullOrWhiteSpace(studentDto.AadhaarNumber))
             {
-                student.AadhaarNumber = AadhaarValidator.Mask(studentDto.AadhaarNumber);
+                var maskedAadhaar = AadhaarValidator.Mask(studentDto.AadhaarNumber);
+                student.AadhaarNumber = maskedAadhaar;
             }
-            student.IsAadhaarVerified = studentDto.IsAadhaarVerified;
-            student.AadhaarVerifiedAt = studentDto.AadhaarVerifiedAt;
+            student.IsAadhaarVerified = false;
+            student.AadhaarVerifiedAt = null;
             student.Status = studentDto.Status;
 
             await _context.SaveChangesAsync();
@@ -144,6 +163,11 @@ namespace MadrasaSiddeeqiyahAPI.Services
 
         public async Task<bool> UpdateStudentStatusAsync(int id, string status)
         {
+            if (!StudentStatuses.IsValid(status))
+            {
+                throw new ArgumentException("Status must be Pending, Approved, or Rejected.", nameof(status));
+            }
+
             var student = await _context.Students.FindAsync(id);
             if (student == null) return false;
 
@@ -193,9 +217,17 @@ namespace MadrasaSiddeeqiyahAPI.Services
             builder.AppendLine("Id,FullName,FatherName,Phone,Course,HostelRequired,ApplicationDate,Status");
             foreach (var student in students)
             {
-                var sanitizedName = EscapeCsv(student.FullName);
-                var sanitizedFather = EscapeCsv(student.FatherName);
-                builder.AppendLine($"{student.Id},{sanitizedName},{sanitizedFather},{student.Phone},{EscapeCsv(student.Course)},{student.HostelRequired},{student.ApplicationDate:O},{student.Status}");
+                builder.AppendLine(string.Join(",", new[]
+                {
+                    EscapeCsv(student.Id.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+                    EscapeCsv(student.FullName),
+                    EscapeCsv(student.FatherName),
+                    EscapeCsv(student.Phone),
+                    EscapeCsv(student.Course),
+                    EscapeCsv(student.HostelRequired.ToString()),
+                    EscapeCsv(student.ApplicationDate.ToString("O", System.Globalization.CultureInfo.InvariantCulture)),
+                    EscapeCsv(student.Status)
+                }));
             }
 
             return builder.ToString();
@@ -204,7 +236,21 @@ namespace MadrasaSiddeeqiyahAPI.Services
         private static string EscapeCsv(string value)
         {
             if (string.IsNullOrEmpty(value)) return string.Empty;
-            if (value.Contains(',') || value.Contains('"') || value.Contains('\n'))
+            var firstNonWhitespaceIndex = 0;
+            while (firstNonWhitespaceIndex < value.Length && char.IsWhiteSpace(value[firstNonWhitespaceIndex]))
+            {
+                firstNonWhitespaceIndex++;
+            }
+
+            var startsWithFormula = firstNonWhitespaceIndex < value.Length &&
+                value[firstNonWhitespaceIndex] is '=' or '+' or '-' or '@';
+            var startsWithControl = value[0] is '\t' or '\r' or '\n';
+            if (startsWithFormula || startsWithControl)
+            {
+                value = "'" + value;
+            }
+
+            if (value.Contains(',') || value.Contains('"') || value.Contains('\n') || value.Contains('\r'))
             {
                 return '"' + value.Replace("\"", "\"\"") + '"';
             }
@@ -214,13 +260,27 @@ namespace MadrasaSiddeeqiyahAPI.Services
 
         public async Task<int> BulkUpdateStatusAsync(List<int> studentIds, string status)
         {
+            if (!StudentStatuses.IsValid(status))
+            {
+                throw new ArgumentException("Status must be Pending, Approved, or Rejected.", nameof(status));
+            }
+
             if (studentIds == null || !studentIds.Any())
             {
                 return 0;
             }
 
+            if (studentIds.Count > StudentStatuses.MaximumBulkUpdateCount)
+            {
+                throw new ArgumentException(
+                    $"A bulk status update may contain at most {StudentStatuses.MaximumBulkUpdateCount} student IDs.",
+                    nameof(studentIds));
+            }
+
+            var distinctStudentIds = studentIds.Distinct().ToList();
+
             var students = await _context.Students
-                .Where(s => studentIds.Contains(s.Id))
+                .Where(s => distinctStudentIds.Contains(s.Id))
                 .ToListAsync();
 
             foreach (var student in students)
@@ -277,10 +337,10 @@ namespace MadrasaSiddeeqiyahAPI.Services
             return new AadhaarVerifyResponseDto
             {
                 IsValid = result.IsValid,
-                IsVerified = result.IsValid,
+                IsVerified = false,
                 MaskedAadhaar = result.Masked,
                 Message = result.Message,
-                VerifiedAt = DateTime.UtcNow
+                VerifiedAt = null
             };
         }
 
@@ -294,12 +354,22 @@ namespace MadrasaSiddeeqiyahAPI.Services
                 Phone = student.Phone,
                 Course = student.Course,
                 HostelRequired = student.HostelRequired,
-                AadhaarNumber = student.AadhaarNumber,
-                IsAadhaarVerified = student.IsAadhaarVerified,
-                AadhaarVerifiedAt = student.AadhaarVerifiedAt,
+                AadhaarNumber = AadhaarValidator.Mask(student.AadhaarNumber),
+                // Until an authorized identity provider is integrated, these
+                // legacy fields are not trustworthy evidence of identity.
+                IsAadhaarVerified = false,
+                AadhaarVerifiedAt = null,
                 ApplicationDate = student.ApplicationDate,
                 Status = student.Status
             };
         }
+    }
+
+    public static class StudentStatuses
+    {
+        public const int MaximumBulkUpdateCount = 500;
+
+        public static bool IsValid(string? status) =>
+            status is "Pending" or "Approved" or "Rejected";
     }
 }

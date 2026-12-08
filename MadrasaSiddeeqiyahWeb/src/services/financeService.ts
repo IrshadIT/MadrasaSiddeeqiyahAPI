@@ -1,19 +1,19 @@
 import api from './api';
-import type { FinanceSummary, ExpenseItem, DonationItem, CampusItem } from '../types/finance';
+import type { FinanceSummary, FinancePage, ExpenseItem, DonationItem, CampusItem } from '../types/finance';
 
 export const financeService = {
   getSummary: async (): Promise<FinanceSummary> => {
     const response = await api.get<FinanceSummary>('/finance/summary');
     return response.data;
   },
-  getExpenses: async (category?: string, campus?: string): Promise<ExpenseItem[]> => {
-    const response = await api.get<ExpenseItem[]>('/finance/expenses', {
-      params: { category, campus }
+  getExpenses: async (category?: string, campus?: string, pageNumber = 1, pageSize = 20): Promise<FinancePage<ExpenseItem>> => {
+    const response = await api.get<FinancePage<ExpenseItem>>('/finance/expenses', {
+      params: { category, campus, pageNumber, pageSize }
     });
     return response.data;
   },
-  getDonations: async (): Promise<DonationItem[]> => {
-    const response = await api.get<DonationItem[]>('/finance/donations');
+  getDonations: async (pageNumber = 1, pageSize = 20): Promise<FinancePage<DonationItem>> => {
+    const response = await api.get<FinancePage<DonationItem>>('/finance/donations', { params: { pageNumber, pageSize } });
     return response.data;
   },
   getCampuses: async (): Promise<CampusItem[]> => {

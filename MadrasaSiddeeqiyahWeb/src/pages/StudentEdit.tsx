@@ -14,7 +14,7 @@ const StudentEdit: React.FC = () => {
   const [hostelRequired, setHostelRequired] = useState(false);
   const [status, setStatus] = useState<'Pending' | 'Approved' | 'Rejected'>('Pending');
   const [aadhaarNumber, setAadhaarNumber] = useState('');
-  const [isAadhaarVerified, setIsAadhaarVerified] = useState(false);
+  const [aadhaarVerifiedAt, setAadhaarVerifiedAt] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -33,7 +33,7 @@ const StudentEdit: React.FC = () => {
         setHostelRequired(student.hostelRequired);
         setStatus(student.status);
         setAadhaarNumber(student.aadhaarNumber || '');
-        setIsAadhaarVerified(student.isAadhaarVerified || false);
+        setAadhaarVerifiedAt(student.aadhaarVerifiedAt || null);
       } catch (err) {
         console.error(err);
         setError('Unable to load student details.');
@@ -59,7 +59,6 @@ const StudentEdit: React.FC = () => {
       course,
       hostelRequired,
       aadhaarNumber,
-      isAadhaarVerified,
       status,
     };
 
@@ -189,20 +188,14 @@ const StudentEdit: React.FC = () => {
                     className="w-full rounded-2xl border border-gray-200 px-4 py-3 focus:border-primary-500 focus:ring-2 focus:ring-primary-200 outline-none font-mono"
                   />
                 </label>
-                <label className="space-y-2 text-sm font-medium text-gray-700">
-                  UIDAI Verification Status
-                  <div className="flex items-center gap-3 pt-2">
-                    <input
-                      type="checkbox"
-                      checked={isAadhaarVerified}
-                      onChange={(e) => setIsAadhaarVerified(e.target.checked)}
-                      className="h-5 w-5 rounded border-gray-300 text-emerald-600 focus:ring-emerald-500"
-                    />
-                    <span className="text-sm font-semibold text-emerald-800">
-                      {isAadhaarVerified ? '✓ Marked as UIDAI Verified' : 'Unverified / Pending Check'}
-                    </span>
-                  </div>
-                </label>
+                <div className="space-y-2 text-sm font-medium text-gray-700">
+                  Aadhaar Identity Status
+                  <p className="pt-2 text-sm font-normal text-gray-600">
+                    {aadhaarVerifiedAt
+                      ? `Verified ${new Date(aadhaarVerifiedAt).toLocaleDateString()}`
+                      : 'Identity not verified by an identity provider'}
+                  </p>
+                </div>
               </div>
 
               <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-end">

@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
+import { isAxiosError } from 'axios';
 import { useNavigate, Link } from 'react-router-dom';
 import { authService } from '../services/authService';
-import { Lock, User, LogIn, KeyRound, ArrowLeft, ShieldCheck } from 'lucide-react';
+import { Lock, User, LogIn, ArrowLeft, ShieldCheck } from 'lucide-react';
 import { motion } from 'framer-motion';
 
 const Login: React.FC = () => {
@@ -12,7 +13,7 @@ const Login: React.FC = () => {
   const navigate = useNavigate();
 
   useEffect(() => {
-    if (authService.isAuthenticated()) {
+    if (authService.isAdmin()) {
       navigate('/admin');
     }
   }, [navigate]);
@@ -23,18 +24,20 @@ const Login: React.FC = () => {
     setError('');
     try {
       await authService.login({ username, password });
-      navigate('/admin');
-    } catch (err: any) {
-      setError(err.response?.data?.message || 'Invalid username or password');
+      if (authService.isAdmin()) {
+        navigate('/admin');
+      } else {
+        authService.logout();
+        setError('Administrator access is required for this portal.');
+      }
+    } catch (err: unknown) {
+      const apiMessage = isAxiosError<{ message?: string }>(err)
+        ? err.response?.data?.message
+        : undefined;
+      setError(apiMessage || 'Invalid username or password');
     } finally {
       setLoading(false);
     }
-  };
-
-  const handleQuickFill = () => {
-    setUsername('admin');
-    setPassword('Madrasa@2026');
-    setError('');
   };
 
   return (
@@ -68,26 +71,6 @@ const Login: React.FC = () => {
         </div>
 
         <div className="bg-white p-8 rounded-3xl shadow-2xl border border-gray-100 backdrop-blur-xs">
-          {/* Admin Credentials Helper Card */}
-          <div className="mb-6 p-4 rounded-2xl bg-amber-50/80 border border-amber-200 text-amber-900 text-xs">
-            <div className="flex items-center justify-between mb-2">
-              <span className="font-bold flex items-center gap-1.5 text-amber-800">
-                <KeyRound className="w-3.5 h-3.5 text-amber-600" /> Default Admin Credentials
-              </span>
-              <button
-                type="button"
-                onClick={handleQuickFill}
-                className="px-2.5 py-1 bg-amber-200 hover:bg-amber-300 text-amber-900 font-bold rounded-lg transition active:scale-95"
-              >
-                1-Click Autofill
-              </button>
-            </div>
-            <div className="font-mono text-gray-700 space-y-0.5">
-              <div>Username: <span className="font-bold text-gray-900">admin</span></div>
-              <div>Password: <span className="font-bold text-gray-900">Madrasa@2026</span></div>
-            </div>
-          </div>
-
           <form onSubmit={handleSubmit} className="space-y-5">
             {error && (
               <motion.div 

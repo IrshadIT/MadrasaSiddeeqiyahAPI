@@ -1,18 +1,22 @@
 using System;
 using System.Linq;
 using MadrasaSiddeeqiyahAPI.Data;
+using MadrasaSiddeeqiyahAPI.Middleware;
 using MadrasaSiddeeqiyahAPI.Models;
 using MadrasaSiddeeqiyahAPI.Services;
 using MadrasaSiddeeqiyahAPI.Validators;
 using FluentValidation;
 using FluentValidation.AspNetCore;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
+using System.Security.Claims;
+using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -131,6 +135,11 @@ builder.Services.AddCors(options =>
 
 builder.Services.AddScoped<IStudentService, StudentService>();
 builder.Services.AddScoped<IFinanceService, FinanceService>();
+builder.Services.AddScoped<IIslamicAiTutorService, IslamicAiTutorService>();
+builder.Services.AddHttpClient("IslamicAi", client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(15);
+});
 builder.Services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();
 
 // ------------------------------------------------------------
@@ -231,11 +240,140 @@ builder.Services
             ValidateAudience = true,
             ValidAudience = jwtAudience,
             ValidateLifetime = true,
+            NameClaimType = ClaimTypes.Name,
+            RoleClaimType = ClaimTypes.Role,
             ClockSkew = TimeSpan.FromMinutes(1)
+        };
+
+        options.Events = new JwtBearerEvents
+        {
+            OnTokenValidated = async context =>
+            {
+                var principal = context.Principal;
+                var subject = principal?.FindFirstValue(ClaimTypes.NameIdentifier);
+                var stampValue = principal?.FindFirstValue(SecurityClaimTypes.SecurityStamp);
+                if (!int.TryParse(subject, out var userId) ||
+                    !Guid.TryParse(stampValue, out var securityStamp))
+                {
+                    context.Fail("The token is missing required account claims.");
+                    return;
+                }
+
+                var db = context.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
+                var account = await db.Users
+                    .AsNoTracking()
+                    .SingleOrDefaultAsync(user => user.Id == userId, context.HttpContext.RequestAborted);
+
+                if (account == null || !account.IsActive || account.SecurityStamp != securityStamp)
+                {
+                    context.Fail("The account session is no longer valid.");
+                    return;
+                }
+
+                // Use current account identity and role from the database. Never authorize
+                // based solely on role or account state supplied in a bearer token.
+                if (principal?.Identity is not ClaimsIdentity identity)
+                {
+                    context.Fail("The token identity is invalid.");
+                    return;
+                }
+
+                foreach (var claim in identity.FindAll(ClaimTypes.Name).ToArray())
+                {
+                    identity.RemoveClaim(claim);
+                }
+                foreach (var claim in identity.FindAll(ClaimTypes.Role).ToArray())
+                {
+                    identity.RemoveClaim(claim);
+                }
+                identity.AddClaim(new Claim(ClaimTypes.Name, account.Username));
+                identity.AddClaim(new Claim(ClaimTypes.Role, account.Role));
+            }
         };
     });
 
 builder.Services.AddAuthorization();
+
+var loginPermitLimit = Math.Max(1, builder.Configuration.GetValue<int?>("AbuseProtection:Login:PermitLimit") ?? 5);
+var loginWindowSeconds = Math.Max(1, builder.Configuration.GetValue<int?>("AbuseProtection:Login:WindowSeconds") ?? 60);
+var admissionPermitLimit = Math.Max(1, builder.Configuration.GetValue<int?>("AbuseProtection:Admission:PermitLimit") ?? 5);
+var admissionWindowSeconds = Math.Max(1, builder.Configuration.GetValue<int?>("AbuseProtection:Admission:WindowSeconds") ?? 60);
+
+var passwordChangePermitLimit = Math.Max(
+    1,
+    builder.Configuration.GetValue<int?>(
+        "AbuseProtection:PasswordChange:PermitLimit") ?? 3);
+
+var passwordChangeWindowSeconds = Math.Max(
+    1,
+    builder.Configuration.GetValue<int?>(
+        "AbuseProtection:PasswordChange:WindowSeconds") ?? 60);
+
+var aiTutorPermitLimit = Math.Max(
+    1,
+    builder.Configuration.GetValue<int?>(
+        "AbuseProtection:AiTutor:PermitLimit") ?? 20);
+
+var aiTutorWindowSeconds = Math.Max(
+    1,
+    builder.Configuration.GetValue<int?>(
+        "AbuseProtection:AiTutor:WindowSeconds") ?? 60);
+
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.OnRejected = async (context, cancellationToken) =>
+    {
+        context.HttpContext.Response.ContentType = "application/json";
+        await context.HttpContext.Response.WriteAsJsonAsync(
+            new { message = "Too many requests. Please wait and try again." },
+            cancellationToken);
+    };
+
+    options.AddPolicy("login", context => RateLimitPartition.GetFixedWindowLimiter(
+        GetRateLimitPartitionKey(context),
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = loginPermitLimit,
+            Window = TimeSpan.FromSeconds(loginWindowSeconds),
+            QueueLimit = 0,
+            AutoReplenishment = true
+        }));
+
+    options.AddPolicy("admission", context => RateLimitPartition.GetFixedWindowLimiter(
+        GetRateLimitPartitionKey(context),
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = admissionPermitLimit,
+            Window = TimeSpan.FromSeconds(admissionWindowSeconds),
+            QueueLimit = 0,
+            AutoReplenishment = true
+        }));
+
+    options.AddPolicy("password-change", context =>
+    RateLimitPartition.GetFixedWindowLimiter(
+        GetRateLimitPartitionKey(context),
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = passwordChangePermitLimit,
+            Window = TimeSpan.FromSeconds(
+                passwordChangeWindowSeconds),
+            QueueLimit = 0,
+            AutoReplenishment = true
+        }));
+
+    options.AddPolicy("ai-tutor", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            GetRateLimitPartitionKey(context),
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = aiTutorPermitLimit,
+                Window = TimeSpan.FromSeconds(aiTutorWindowSeconds),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
+
+});
 
 // ------------------------------------------------------------
 // 8. Build the application
@@ -245,7 +383,9 @@ var app = builder.Build();
 
 // ------------------------------------------------------------
 // 9. Database migration and initial data
-// The bootstrap administrator is created only if the Users table is empty.
+// Migrations and illustrative records run only in Development. Production uses
+// an explicit deployment migration and real, administrator-provisioned campus data.
+// A bootstrap administrator is created only for an empty Users table.
 // Set AdminBootstrap:Username and AdminBootstrap:Password securely for a
 // brand-new database. This application intentionally has no password-reset
 // code in Program.cs.
@@ -255,45 +395,12 @@ using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 
-    // For production deployments, consider applying migrations through a
-    // controlled deployment step instead of automatically at application startup.
-    db.Database.Migrate();
-
-    if (!db.Users.Any())
+    // The shared startup policy gates the entire migration and demonstration-data
+    // callback, so Production cannot invoke either operation through this path.
+    StartupDataInitializer.RunDevelopmentInitializationIfNeeded(app.Environment, () =>
     {
-        var adminUsername = app.Configuration["AdminBootstrap:Username"];
-        var adminPassword = app.Configuration["AdminBootstrap:Password"];
-
-        if (string.IsNullOrWhiteSpace(adminUsername) ||
-            string.IsNullOrWhiteSpace(adminPassword))
-        {
-            throw new InvalidOperationException(
-                "No users exist. Configure AdminBootstrap:Username and " +
-                "AdminBootstrap:Password using a secure configuration provider.");
-        }
-
-        if (adminPassword.Length < 12)
-        {
-            throw new InvalidOperationException(
-                "AdminBootstrap:Password must be at least 12 characters long.");
-        }
-
-        var passwordHasher = scope.ServiceProvider
-            .GetRequiredService<IPasswordHasher<User>>();
-
-        var adminUser = new User
-        {
-            Username = adminUsername.Trim(),
-            Role = "Admin",
-            CreatedAt = DateTime.UtcNow
-        };
-
-        adminUser.PasswordHash =
-            passwordHasher.HashPassword(adminUser, adminPassword);
-
-        db.Users.Add(adminUser);
-        db.SaveChanges();
-    }
+        // Production schema changes are applied through a controlled deployment step.
+        db.Database.Migrate();
 
     // --------------------------------------------------------
     // 9A. Seed campuses if none exist
@@ -518,6 +625,22 @@ using (var scope = app.Services.CreateScope())
 
         db.SaveChanges();
     }
+
+    });
+
+    var allowBootstrapAdminCreation =
+        app.Environment.IsDevelopment() ||
+        app.Environment.IsEnvironment("Testing") ||
+        string.Equals(
+            app.Configuration["AdminBootstrap:Enabled"],
+            "true",
+            StringComparison.OrdinalIgnoreCase);
+
+    await StartupDataInitializer.EnsureBootstrapAdminAsync(
+        db,
+        app.Configuration,
+        scope.ServiceProvider.GetRequiredService<IPasswordHasher<User>>(),
+        allowBootstrapAdminCreation);
 }
 
 // ------------------------------------------------------------
@@ -534,10 +657,14 @@ if (app.Environment.IsDevelopment())
 // missing-HTTPS-port warning when launchSettings.json only uses HTTP.
 if (!app.Environment.IsDevelopment())
 {
+    app.UseHsts();
     app.UseHttpsRedirection();
 }
 
+app.UseMiddleware<SecurityHeadersMiddleware>();
+app.UseRouting();
 app.UseCors("AllowFrontend");
+app.UseRateLimiter();
 
 app.UseAuthentication();
 app.UseAuthorization();
@@ -545,3 +672,8 @@ app.UseAuthorization();
 app.MapControllers();
 
 app.Run();
+
+static string GetRateLimitPartitionKey(HttpContext context) =>
+    context.Connection.RemoteIpAddress?.ToString() ?? "unknown-client";
+
+public partial class Program { }

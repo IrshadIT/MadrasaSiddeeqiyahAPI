@@ -1,4 +1,4 @@
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 using MadrasaSiddeeqiyahAPI.Models;
 
 namespace MadrasaSiddeeqiyahAPI.Data
@@ -20,14 +20,37 @@ namespace MadrasaSiddeeqiyahAPI.Data
         {
             base.OnModelCreating(modelBuilder);
 
-            // Ensure usernames are unique.
             modelBuilder.Entity<User>()
                 .HasIndex(u => u.Username)
                 .IsUnique();
 
-            // Configure monetary fields with 2 decimal places.
+            if (Database.IsSqlServer())
+            {
+                modelBuilder.Entity<User>()
+                    .Property(u => u.SecurityStamp)
+                    .HasDefaultValueSql("NEWID()");
+            }
+
+            modelBuilder.Entity<User>()
+                .Property(u => u.IsActive)
+                .HasDefaultValue(true);
+
             modelBuilder.Entity<Campus>(entity =>
             {
+                entity.Property(c => c.Name)
+                    .HasMaxLength(160)
+                    .IsRequired();
+
+                entity.Property(c => c.BranchCode)
+                    .HasMaxLength(32)
+                    .IsRequired();
+
+                entity.HasIndex(c => c.Name)
+                    .IsUnique();
+
+                entity.HasIndex(c => c.BranchCode)
+                    .IsUnique();
+
                 entity.Property(c => c.AnnualBudget)
                     .HasPrecision(18, 2);
 

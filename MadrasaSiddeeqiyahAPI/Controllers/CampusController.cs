@@ -1,6 +1,8 @@
 using MadrasaSiddeeqiyahAPI.DTOs;
 using MadrasaSiddeeqiyahAPI.Services;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 
@@ -18,7 +20,7 @@ namespace MadrasaSiddeeqiyahAPI.Controllers
         }
 
         /// <summary>
-        /// Get all Madrasa Campuses/Branches with calculations, student capacity, budget vs spent, and Google Map details.
+        /// List public campus name, code, city, state, capacity, and enrollment.
         /// </summary>
         [HttpGet]
         public async Task<ActionResult<IEnumerable<CampusDto>>> GetCampuses()
@@ -36,6 +38,29 @@ namespace MadrasaSiddeeqiyahAPI.Controllers
             var campus = await _financeService.GetCampusByIdAsync(id);
             if (campus == null) return NotFound();
             return Ok(campus);
+        }
+
+        /// <summary>
+        /// Provision an explicitly supplied real campus record. Derived finance totals and
+        /// optional public contact information are not accepted from the request.
+        /// </summary>
+        [HttpPost]
+        [Authorize(Roles = "Admin")]
+        public async Task<ActionResult<CampusDto>> CreateCampus([FromBody] CampusCreateDto dto)
+        {
+            try
+            {
+                var campus = await _financeService.CreateCampusAsync(dto);
+                return CreatedAtAction(nameof(GetCampus), new { id = campus.Id }, campus);
+            }
+            catch (ArgumentException ex)
+            {
+                return BadRequest(new { message = ex.Message });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Conflict(new { message = ex.Message });
+            }
         }
     }
 }

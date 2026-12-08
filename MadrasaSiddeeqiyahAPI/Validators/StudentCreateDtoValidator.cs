@@ -13,7 +13,7 @@ namespace MadrasaSiddeeqiyahAPI.Validators
             RuleFor(x => x.Course).NotEmpty();
             RuleFor(x => x.AadhaarNumber)
                 .Must(a => string.IsNullOrWhiteSpace(a) || Services.AadhaarValidator.Validate(a).IsValid)
-                .WithMessage("Invalid Aadhaar number. Must be 12 digits passing UIDAI Verhoeff verification.");
+                .WithMessage("Invalid Aadhaar number. Must be 12 digits with a valid Verhoeff checksum.");
         }
     }
 }

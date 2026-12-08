@@ -8,8 +8,6 @@ namespace MadrasaSiddeeqiyahAPI.DTOs
         public string Course { get; set; } = string.Empty;
         public bool HostelRequired { get; set; }
         public string AadhaarNumber { get; set; } = string.Empty;
-        public bool IsAadhaarVerified { get; set; } = false;
-        public DateTime? AadhaarVerifiedAt { get; set; }
     }
 
     public class StudentReadDto
@@ -35,8 +33,6 @@ namespace MadrasaSiddeeqiyahAPI.DTOs
         public string Course { get; set; } = string.Empty;
         public bool HostelRequired { get; set; }
         public string AadhaarNumber { get; set; } = string.Empty;
-        public bool IsAadhaarVerified { get; set; }
-        public DateTime? AadhaarVerifiedAt { get; set; }
         public string Status { get; set; } = string.Empty;
     }
 
@@ -102,9 +98,6 @@ namespace MadrasaSiddeeqiyahAPI.DTOs
     public class HealthCheckResponseDto
     {
         public string Status { get; set; } = "Healthy";
-        public string Database { get; set; } = "Connected";
-        public DateTime ServerTimeUtc { get; set; } = DateTime.UtcNow;
-        public string Environment { get; set; } = string.Empty;
     }
 
     public class AadhaarVerifyRequestDto
@@ -119,6 +112,6 @@ namespace MadrasaSiddeeqiyahAPI.DTOs
         public bool IsVerified { get; set; }
         public string MaskedAadhaar { get; set; } = string.Empty;
         public string Message { get; set; } = string.Empty;
-        public DateTime VerifiedAt { get; set; } = DateTime.UtcNow;
+        public DateTime? VerifiedAt { get; set; }
     }
 }

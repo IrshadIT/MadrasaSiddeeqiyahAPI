@@ -22,3 +22,7 @@ body {
   background-color: #f9fafb;
 }
 
+.font-arabic {
+  font-family: 'Amiri', 'Scheherazade New', 'Traditional Arabic', 'Noto Naskh Arabic', serif;
+}
+

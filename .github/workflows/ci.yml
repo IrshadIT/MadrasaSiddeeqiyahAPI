@@ -1,34 +1,147 @@
-
 name: .NET CI
 
 on:
   pull_request:
-    branches:
-      - master
+    branches: [main, master]
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches:
+      - main
       - master
       - fix/p0-security
+      - fix/p0-security-followup-20261024
+      - chore/devsecops-security-integration
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: dotnet-ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  build:
-    name: Build solution
+  build-and-test:
+    name: Build and test
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up .NET 8
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
           dotnet-version: 8.0.x
 
       - name: Restore dependencies
         run: dotnet restore ./MadrasaSiddeeqiyahAPI.sln
 
-      - name: Build solution
+      - name: Audit NuGet dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          for project in \
+            ./MadrasaSiddeeqiyahAPI/MadrasaSiddeeqiyahAPI.csproj \
+            ./MadrasaSiddeeqiyahAPI.Tests/MadrasaSiddeeqiyahAPI.Tests.csproj; do
+
+            if [[ ! -f "$project" ]]; then
+              echo "Expected project not found: $project" >&2
+              exit 1
+            fi
+
+            report="$(dotnet list "$project" package --vulnerable --include-transitive)"
+            printf '%s\n' "$report"
+
+            if ! grep -Fqi 'has no vulnerable packages' <<< "$report"; then
+              echo "NuGet vulnerability audit found vulnerable packages or returned an unrecognized report for $project." >&2
+              exit 1
+            fi
+          done
+
+      - name: Build Release
         run: dotnet build ./MadrasaSiddeeqiyahAPI.sln --configuration Release --no-restore
+
+      - name: Detect test projects
+        id: test-projects
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          mapfile -d '' test_projects < <(
+            find . \
+              \( -type d \( -name .git -o -name .continue -o -name .vs -o -name node_modules -o -name bin -o -name obj -o -name dist \) -prune \) -o \
+              \( -type f \( -name '*Tests.csproj' -o -name '*Test.csproj' \) -print0 \)
+          )
+
+          if ((${#test_projects[@]} == 0)); then
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            echo "::warning title=Automated tests not configured::No test project was found. This run verifies restore/build only."
+            exit 0
+          fi
+
+          echo "found=true" >> "$GITHUB_OUTPUT"
+          printf 'Found %s test project(s).\n' "${#test_projects[@]}"
+
+      - name: Run automated tests
+        if: steps.test-projects.outputs.found == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          while IFS= read -r -d '' test_project; do
+            dotnet test "$test_project" \
+              --configuration Release \
+              --no-build \
+              --logger "trx;LogFileName=$(basename "${test_project%.csproj}").trx"
+          done < <(
+            find . \
+              \( -type d \( -name .git -o -name .continue -o -name .vs -o -name node_modules -o -name bin -o -name obj -o -name dist \) -prune \) -o \
+              \( -type f \( -name '*Tests.csproj' -o -name '*Test.csproj' \) -print0 \)
+          )
+
+      - name: Upload test results
+        if: always() && steps.test-projects.outputs.found == 'true'
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: dotnet-test-results
+          path: '**/TestResults/*.trx'
+          if-no-files-found: warn
+          retention-days: 14
+
+  frontend:
+    name: Frontend build and lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: MadrasaSiddeeqiyahWeb/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: MadrasaSiddeeqiyahWeb
+        run: npm ci --include=dev --bin-links=true
+
+      - name: Lint frontend
+        working-directory: MadrasaSiddeeqiyahWeb
+        run: npm run lint
+
+      - name: Build frontend
+        working-directory: MadrasaSiddeeqiyahWeb
+        env:
+          # Build-time placeholder only. This is not a real API endpoint.
+          VITE_API_BASE_URL: https://api.example.invalid/api
+        run: npm run build
+
+      - name: Audit frontend dependencies
+        working-directory: MadrasaSiddeeqiyahWeb
+        run: npm audit --audit-level=high

@@ -4,9 +4,11 @@ using System.Security.Claims;
 using MadrasaSiddeeqiyahAPI.Data;
 using MadrasaSiddeeqiyahAPI.DTOs;
 using MadrasaSiddeeqiyahAPI.Models;
+using MadrasaSiddeeqiyahAPI.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.IdentityModel.Tokens;
 using System.IdentityModel.Tokens.Jwt;
@@ -21,14 +23,16 @@ namespace MadrasaSiddeeqiyahAPI.Controllers
         private readonly AppDbContext _context;
         private readonly IPasswordHasher<User> _passwordHasher;
 
-        [Authorize]
+       [Authorize]
+[EnableRateLimiting("password-change")]
 [HttpPost("change-password")]
 public IActionResult ChangePassword(
     [FromBody] ChangePasswordDto request)
 {
     if (request == null ||
         string.IsNullOrWhiteSpace(request.CurrentPassword) ||
-        string.IsNullOrWhiteSpace(request.NewPassword))
+        string.IsNullOrWhiteSpace(request.NewPassword) ||
+        request.CurrentPassword.Length > 1024)
     {
         return BadRequest(new
         {
@@ -36,7 +40,7 @@ public IActionResult ChangePassword(
         });
     }
 
-    if (request.NewPassword.Length < 12)
+    if (request.NewPassword.Length is < 12 or > 1024)
     {
         return BadRequest(new
         {
@@ -84,6 +88,7 @@ public IActionResult ChangePassword(
     user.PasswordHash = _passwordHasher.HashPassword(
         user,
         request.NewPassword);
+    user.SecurityStamp = Guid.NewGuid();
 
     _context.SaveChanges();
 
@@ -109,11 +114,14 @@ public IActionResult ChangePassword(
         // ----------------------------------------------------
 
         [HttpPost("login")]
+        [EnableRateLimiting("login")]
         public IActionResult Login([FromBody] LoginDto loginDto)
         {
             if (loginDto == null ||
                 string.IsNullOrWhiteSpace(loginDto.Username) ||
-                string.IsNullOrWhiteSpace(loginDto.Password))
+                loginDto.Username.Length > 64 ||
+                string.IsNullOrWhiteSpace(loginDto.Password) ||
+                loginDto.Password.Length > 1024)
             {
                 return Unauthorized(new
                 {
@@ -128,7 +136,7 @@ public IActionResult ChangePassword(
 
             // Return the same response for an unknown username
             // and an incorrect password.
-            if (user == null ||
+            if (user == null || !user.IsActive ||
                 string.IsNullOrWhiteSpace(user.PasswordHash))
             {
                 return Unauthorized(new
@@ -166,8 +174,10 @@ public IActionResult ChangePassword(
             }
 
             var token = GenerateJwtToken(
+                user.Id,
                 user.Username,
-                user.Role);
+                user.Role,
+                user.SecurityStamp);
 
             return Ok(new { token });
         }
@@ -192,7 +202,9 @@ public IActionResult ChangePassword(
 
             var username = registerDto.Username?.Trim();
 
-            if (string.IsNullOrWhiteSpace(username))
+            if (string.IsNullOrWhiteSpace(username) ||
+                username.Length is < 3 or > 64 ||
+                username.Any(char.IsWhiteSpace) || username.Any(char.IsControl))
             {
                 return BadRequest(new
                 {
@@ -201,7 +213,7 @@ public IActionResult ChangePassword(
             }
 
             if (string.IsNullOrWhiteSpace(registerDto.Password) ||
-                registerDto.Password.Length < 12)
+                registerDto.Password.Length is < 12 or > 1024)
             {
                 return BadRequest(new
                 {
@@ -246,6 +258,8 @@ public IActionResult ChangePassword(
             {
                 Username = username,
                 Role = role,
+                IsActive = true,
+                SecurityStamp = Guid.NewGuid(),
                 CreatedAt = DateTime.UtcNow
             };
 
@@ -293,8 +307,10 @@ public IActionResult ChangePassword(
         // ----------------------------------------------------
 
         private string GenerateJwtToken(
+            int userId,
             string username,
-            string role)
+            string role,
+            Guid securityStamp)
         {
             var jwtSettings =
                 _configuration.GetSection("JwtSettings");
@@ -337,8 +353,10 @@ public IActionResult ChangePassword(
 
                 Subject = new ClaimsIdentity(new[]
                 {
+                    new Claim(ClaimTypes.NameIdentifier, userId.ToString(System.Globalization.CultureInfo.InvariantCulture)),
                     new Claim(ClaimTypes.Name, username),
-                    new Claim(ClaimTypes.Role, role)
+                    new Claim(ClaimTypes.Role, role),
+                    new Claim(SecurityClaimTypes.SecurityStamp, securityStamp.ToString("D"))
                 }),
 
                 Expires = DateTime.UtcNow.AddMinutes(30),

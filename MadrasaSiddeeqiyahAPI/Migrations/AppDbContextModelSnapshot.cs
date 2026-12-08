@@ -17,7 +17,7 @@ namespace MadrasaSiddeeqiyahAPI.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "8.0.18")
+                .HasAnnotation("ProductVersion", "8.0.32")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -35,11 +35,13 @@ namespace MadrasaSiddeeqiyahAPI.Migrations
                         .HasColumnType("nvarchar(max)");
 
                     b.Property<decimal>("AnnualBudget")
+                        .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
 
                     b.Property<string>("BranchCode")
                         .IsRequired()
-                        .HasColumnType("nvarchar(max)");
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
 
                     b.Property<string>("City")
                         .IsRequired()
@@ -68,7 +70,8 @@ namespace MadrasaSiddeeqiyahAPI.Migrations
 
                     b.Property<string>("Name")
                         .IsRequired()
-                        .HasColumnType("nvarchar(max)");
+                        .HasMaxLength(160)
+                        .HasColumnType("nvarchar(160)");
 
                     b.Property<string>("State")
                         .IsRequired()
@@ -78,14 +81,22 @@ namespace MadrasaSiddeeqiyahAPI.Migrations
                         .HasColumnType("int");
 
                     b.Property<decimal>("TotalReceived")
+                        .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
 
                     b.Property<decimal>("TotalSpent")
+                        .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
 
                     b.HasKey("Id");
 
-                    b.ToTable("Campuses", (string)null);
+                    b.HasIndex("BranchCode")
+                        .IsUnique();
+
+                    b.HasIndex("Name")
+                        .IsUnique();
+
+                    b.ToTable("Campuses");
                 });
 
             modelBuilder.Entity("MadrasaSiddeeqiyahAPI.Models.Donation", b =>
@@ -97,6 +108,7 @@ namespace MadrasaSiddeeqiyahAPI.Migrations
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
                     b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
 
                     b.Property<string>("CampusName")
@@ -120,7 +132,7 @@ namespace MadrasaSiddeeqiyahAPI.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("Donations", (string)null);
+                    b.ToTable("Donations");
                 });
 
             modelBuilder.Entity("MadrasaSiddeeqiyahAPI.Models.Expense", b =>
@@ -132,6 +144,7 @@ namespace MadrasaSiddeeqiyahAPI.Migrations
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
                     b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
 
                     b.Property<string>("CampusName")
@@ -163,7 +176,7 @@ namespace MadrasaSiddeeqiyahAPI.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("Expenses", (string)null);
+                    b.ToTable("Expenses");
                 });
 
             modelBuilder.Entity("MadrasaSiddeeqiyahAPI.Models.Student", b =>
@@ -212,7 +225,7 @@ namespace MadrasaSiddeeqiyahAPI.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("Students", (string)null);
+                    b.ToTable("Students");
                 });
 
             modelBuilder.Entity("MadrasaSiddeeqiyahAPI.Models.User", b =>
@@ -226,6 +239,11 @@ namespace MadrasaSiddeeqiyahAPI.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
+
                     b.Property<string>("PasswordHash")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
@@ -233,6 +251,11 @@ namespace MadrasaSiddeeqiyahAPI.Migrations
                     b.Property<string>("Role")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid>("SecurityStamp")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasDefaultValueSql("NEWID()");
 
                     b.Property<string>("Username")
                         .IsRequired()
@@ -243,7 +266,7 @@ namespace MadrasaSiddeeqiyahAPI.Migrations
                     b.HasIndex("Username")
                         .IsUnique();
 
-                    b.ToTable("Users", (string)null);
+                    b.ToTable("Users");
                 });
 #pragma warning restore 612, 618
         }

@@ -34,29 +34,35 @@ namespace MadrasaSiddeeqiyahAPI.Controllers
         }
 
         // ----------------------------------------------------
-        // PUBLIC EXPENSE LIST
+        // EXPENSE LIST - ADMIN ONLY
         // ----------------------------------------------------
 
         [HttpGet("expenses")]
-        public async Task<ActionResult<IEnumerable<ExpenseReadDto>>> GetExpenses(
+        [Authorize(Roles = "Admin")]
+        public async Task<ActionResult<FinancePagedResult<ExpenseReadDto>>> GetExpenses(
             [FromQuery] string? category,
-            [FromQuery] string? campus)
+            [FromQuery] string? campus,
+            [FromQuery] int pageNumber = 1,
+            [FromQuery] int pageSize = 20)
         {
             var expenses =
-                await _financeService.GetExpensesAsync(category, campus);
+                await _financeService.GetExpensesAsync(category, campus, pageNumber, pageSize);
 
             return Ok(expenses);
         }
 
         // ----------------------------------------------------
-        // PUBLIC DONATION LIST
+        // DONATION LIST - ADMIN ONLY
         // ----------------------------------------------------
 
         [HttpGet("donations")]
-        public async Task<ActionResult<IEnumerable<DonationReadDto>>> GetDonations()
+        [Authorize(Roles = "Admin")]
+        public async Task<ActionResult<FinancePagedResult<DonationReadDto>>> GetDonations(
+            [FromQuery] int pageNumber = 1,
+            [FromQuery] int pageSize = 20)
         {
             var donations =
-                await _financeService.GetDonationsAsync();
+                await _financeService.GetDonationsAsync(pageNumber, pageSize);
 
             return Ok(donations);
         }

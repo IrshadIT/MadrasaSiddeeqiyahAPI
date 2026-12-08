@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { GraduationCap, Wallet, MapPin, LogIn, Sparkles } from 'lucide-react';
+import { GraduationCap, Wallet, MapPin, LogIn, Sparkles, Brain } from 'lucide-react';
 import { motion } from 'framer-motion';
 
 export const Navbar: React.FC = () => {
@@ -8,9 +8,10 @@ export const Navbar: React.FC = () => {
   const navigate = useNavigate();
 
   const navLinks = [
-    { name: 'Admissions & Aadhaar', path: '/', icon: GraduationCap },
-    { name: 'Accounts & Expenses', path: '/transparency', icon: Wallet },
-    { name: 'Campuses & Map', path: '/campuses', icon: MapPin },
+    { name: 'Admissions & Aadhaar', path: '/', icon: GraduationCap, badge: undefined },
+    { name: 'AI Islamic Tutor', path: '/ai-tutor', icon: Brain, badge: 'FREE AI' },
+    { name: 'Accounts & Expenses', path: '/transparency', icon: Wallet, badge: undefined },
+    { name: 'Campuses & 3D', path: '/campuses', icon: MapPin, badge: undefined },
   ];
 
   return (
@@ -61,6 +62,11 @@ export const Navbar: React.FC = () => {
                 )}
                 <Icon className={`w-4 h-4 ${isActive ? 'text-primary-600' : 'text-gray-400'}`} />
                 <span>{link.name}</span>
+                {link.badge && (
+                  <span className="rounded-full bg-gradient-to-r from-emerald-500 to-teal-500 px-1.5 py-0.5 text-[9px] font-black text-white shadow-xs">
+                    {link.badge}
+                  </span>
+                )}
               </Link>
             );
           })}

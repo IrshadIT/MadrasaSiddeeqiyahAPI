@@ -1,21 +1,25 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { isAxiosError } from 'axios';
+import { Link } from 'react-router-dom';
 import { studentService } from '../services/studentService';
-import type { StudentCreateDto, Course } from '../types/student';
+import type { Student, StudentCreateDto, Course } from '../types/student';
+import { Navbar } from '../components/Navbar';
+import { IslamicGeometricDome3D } from '../components/three/IslamicGeometricDome3D';
+import { TiltCard3D } from '../components/three/TiltCard3D';
 import { 
-  GraduationCap, 
   Phone, 
   User, 
   BookOpen, 
   Send, 
-  LogIn, 
+  Brain,
   Fingerprint, 
   CheckCircle2, 
   AlertCircle, 
   Sparkles, 
   ShieldCheck,
   Building2,
-  Loader2
+  Loader2,
+  ArrowRight
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -27,7 +31,6 @@ const DEFAULT_COURSES: Course[] = [
 ];
 
 const AdmissionForm: React.FC = () => {
-  const navigate = useNavigate();
   const [courses, setCourses] = useState<Course[]>(DEFAULT_COURSES);
   const [formData, setFormData] = useState<StudentCreateDto>({
     fullName: '',
@@ -36,14 +39,12 @@ const AdmissionForm: React.FC = () => {
     course: '',
     hostelRequired: false,
     aadhaarNumber: '',
-    isAadhaarVerified: false,
-    aadhaarVerifiedAt: null,
   });
 
   const [rawAadhaar, setRawAadhaar] = useState('');
   const [aadhaarVerifying, setAadhaarVerifying] = useState(false);
   const [aadhaarStatus, setAadhaarStatus] = useState<{
-    verified: boolean;
+    checksumValid: boolean;
     message?: string;
     masked?: string;
     error?: boolean;
@@ -51,7 +52,7 @@ const AdmissionForm: React.FC = () => {
 
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
-  const [lastSubmittedStudent, setLastSubmittedStudent] = useState<any>(null);
+  const [lastSubmittedStudent, setLastSubmittedStudent] = useState<Student | null>(null);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -82,8 +83,6 @@ const AdmissionForm: React.FC = () => {
     setFormData(prev => ({
       ...prev,
       aadhaarNumber: formatted,
-      isAadhaarVerified: false,
-      aadhaarVerifiedAt: null
     }));
     setAadhaarStatus(null);
   };
@@ -91,7 +90,7 @@ const AdmissionForm: React.FC = () => {
   const handleVerifyAadhaar = async () => {
     if (!rawAadhaar || rawAadhaar.length !== 12) {
       setAadhaarStatus({
-        verified: false,
+        checksumValid: false,
         error: true,
         message: 'Aadhaar must be exactly 12 numeric digits.'
       });
@@ -107,43 +106,31 @@ const AdmissionForm: React.FC = () => {
         setFormData(prev => ({
           ...prev,
           aadhaarNumber: res.maskedAadhaar,
-          isAadhaarVerified: true,
-          aadhaarVerifiedAt: res.verifiedAt
         }));
         setAadhaarStatus({
-          verified: true,
+          checksumValid: true,
           masked: res.maskedAadhaar,
-          message: 'UIDAI Verhoeff Checksum Verified'
+          message: 'Format and checksum passed. Identity has not been verified.'
         });
       } else {
         setAadhaarStatus({
-          verified: false,
+          checksumValid: false,
           error: true,
           message: res.message || 'Aadhaar verification failed.'
         });
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
+      const apiMessage = isAxiosError<{ message?: string }>(err)
+        ? err.response?.data?.message
+        : undefined;
       setAadhaarStatus({
-        verified: false,
+        checksumValid: false,
         error: true,
-        message: err.response?.data?.message || 'Invalid Aadhaar checksum or verification error.'
+        message: apiMessage || 'Invalid Aadhaar checksum or verification error.'
       });
     } finally {
       setAadhaarVerifying(false);
     }
-  };
-
-  const handleQuickSampleAadhaar = () => {
-    const sample = '234567890124';
-    setRawAadhaar(sample);
-    const formatted = '2345 6789 0124';
-    setFormData(prev => ({
-      ...prev,
-      aadhaarNumber: formatted,
-      isAadhaarVerified: false,
-      aadhaarVerifiedAt: null
-    }));
-    setAadhaarStatus(null);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -160,12 +147,19 @@ const AdmissionForm: React.FC = () => {
       const result = await studentService.create(payload);
       setLastSubmittedStudent(result);
       setSubmitted(true);
-    } catch (err: any) {
-      if (err.response?.data?.errors) {
-        const errorMessages = Object.values(err.response.data.errors).flat().join(' ');
+    } catch (err: unknown) {
+      const apiResponse = isAxiosError<{
+        errors?: Record<string, string[]>;
+        message?: string;
+      }>(err)
+        ? err.response?.data
+        : undefined;
+
+      if (apiResponse?.errors) {
+        const errorMessages = Object.values(apiResponse.errors).flat().join(' ');
         setError(errorMessages);
-      } else if (err.response?.data?.message) {
-        setError(err.response.data.message);
+      } else if (apiResponse?.message) {
+        setError(apiResponse.message);
       } else {
         setError('Failed to submit application. Please check your details and try again.');
       }
@@ -183,8 +177,6 @@ const AdmissionForm: React.FC = () => {
       course: '',
       hostelRequired: false,
       aadhaarNumber: '',
-      isAadhaarVerified: false,
-      aadhaarVerifiedAt: null,
     });
     setRawAadhaar('');
     setAadhaarStatus(null);
@@ -234,10 +226,9 @@ const AdmissionForm: React.FC = () => {
               <span className="font-mono text-gray-900">+91 {formData.phone}</span>
             </div>
             <div className="flex justify-between py-1">
-              <span className="text-gray-500">Aadhaar Status:</span>
-              <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
-                <ShieldCheck className="w-3.5 h-3.5" />
-                {lastSubmittedStudent?.aadhaarNumber ? lastSubmittedStudent.aadhaarNumber : 'Verified'}
+              <span className="text-gray-500">Aadhaar:</span>
+              <span className="inline-flex items-center gap-1 font-semibold text-gray-700">
+                {lastSubmittedStudent?.aadhaarNumber || 'Not provided'}
               </span>
             </div>
           </div>
@@ -259,41 +250,61 @@ const AdmissionForm: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-slate-50 via-white to-primary-50/30 flex flex-col antialiased selection:bg-primary-500 selection:text-white">
-      {/* Sleek Top Navigation Bar */}
-      <header className="bg-white/80 backdrop-blur-md border-b border-gray-200/80 sticky top-0 z-50">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-18 flex justify-between items-center">
-          <div className="flex items-center gap-3.5">
-            <motion.div 
-              whileHover={{ rotate: 10, scale: 1.05 }}
-              className="p-2.5 bg-gradient-to-br from-primary-500 to-primary-700 text-white rounded-2xl shadow-md shadow-primary-200 flex items-center justify-center"
-            >
-              <GraduationCap className="w-6 h-6" />
-            </motion.div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-black text-gray-900 tracking-tight text-lg sm:text-xl">Madrasa Siddeeqiyah</span>
-                <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-bold bg-primary-50 text-primary-700 px-2.5 py-0.5 rounded-full border border-primary-200/60">
-                  <Sparkles className="w-3 h-3 text-primary-500" /> Admissions 2026
-                </span>
-              </div>
-              <p className="text-[11px] text-gray-500 font-medium">Centre of Islamic Learning & Quranic Studies</p>
+      <Navbar />
+
+      {/* 3D Celestial Hero & Free AI Gateway */}
+      <section className="relative overflow-hidden bg-gradient-to-br from-[#041816] via-[#072634] to-[#05121d] text-white border-b border-emerald-500/20">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 lg:py-12 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+          <div className="lg:col-span-7 space-y-5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold bg-emerald-500/20 text-emerald-300 px-3 py-1 rounded-full border border-emerald-400/30">
+                <Sparkles className="w-3.5 h-3.5 text-amber-300" /> Admissions 2026 &bull; Upgraded 3D Portal
+              </span>
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold bg-sky-500/20 text-sky-300 px-3 py-1 rounded-full border border-sky-400/30">
+                <ShieldCheck className="w-3.5 h-3.5" /> High-Security Protected
+              </span>
+            </div>
+            <h1 className="text-3xl sm:text-5xl font-black tracking-tight leading-tight">
+              Centre of Islamic Learning &amp;{' '}
+              <span className="bg-gradient-to-r from-emerald-300 via-amber-200 to-sky-300 bg-clip-text text-transparent">
+                Free AI Education
+              </span>
+            </h1>
+            <p className="text-slate-300 text-sm sm:text-base max-w-2xl leading-relaxed">
+              Apply online for Hifz-ul-Quran, Nazira, Aalim, or Basic Deeniyat—or launch our 100% Free Islamic AI Tutor inside the app for Quran, Tajweed, Hadith, Salah, Duas, and Arabic study anytime.
+            </p>
+            <div className="flex flex-wrap gap-3 pt-1">
+              <Link
+                to="/ai-tutor"
+                className="inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-400 to-teal-400 hover:from-emerald-300 hover:to-teal-300 text-slate-950 font-black px-5 py-3 text-sm shadow-lg shadow-emerald-500/25 transition"
+              >
+                <Brain className="w-4 h-4" /> Launch Free Islamic AI Tutor <ArrowRight className="w-4 h-4" />
+              </Link>
+              <a
+                href="#admission-form"
+                className="inline-flex items-center gap-2 rounded-2xl bg-white/10 hover:bg-white/15 border border-white/15 text-white font-bold px-5 py-3 text-sm transition"
+              >
+                Online Admission Form
+              </a>
             </div>
           </div>
 
-          <motion.button
-            whileHover={{ scale: 1.03 }}
-            whileTap={{ scale: 0.97 }}
-            type="button"
-            onClick={() => navigate('/login')}
-            className="inline-flex items-center gap-2 rounded-2xl border border-gray-300/80 bg-white px-4 py-2 text-xs sm:text-sm font-bold text-gray-700 shadow-xs hover:border-primary-400 hover:text-primary-600 transition"
-          >
-            <LogIn className="w-4 h-4 text-primary-600" /> Admin Portal
-          </motion.button>
+          <div className="lg:col-span-5">
+            <TiltCard3D className="rounded-3xl border border-emerald-400/25 bg-white/5 backdrop-blur-xl p-2.5 shadow-2xl">
+              <div className="h-60 sm:h-68 rounded-2xl overflow-hidden bg-slate-950/80 relative">
+                <IslamicGeometricDome3D className="w-full h-full" />
+                <div className="pointer-events-none absolute bottom-2.5 left-3 right-3 flex items-center justify-between text-[11px] bg-slate-950/75 px-3 py-1.5 rounded-xl border border-white/10 text-emerald-200">
+                  <span className="font-bold">Interactive 3D Islamic Dome</span>
+                  <span className="text-amber-300">WebGL Real-Time</span>
+                </div>
+              </div>
+            </TiltCard3D>
+          </div>
         </div>
-      </header>
+      </section>
 
       {/* Main Container */}
-      <main className="flex-1 py-10 sm:py-14 px-4 sm:px-6 lg:px-8">
+      <main id="admission-form" className="flex-1 py-10 sm:py-14 px-4 sm:px-6 lg:px-8">
         <motion.div 
           initial={{ opacity: 0, y: 30 }}
           animate={{ opacity: 1, y: 0 }}
@@ -305,16 +316,16 @@ const AdmissionForm: React.FC = () => {
             <span className="inline-block text-xs uppercase tracking-widest font-extrabold text-primary-600 bg-primary-100/70 px-3.5 py-1 rounded-full mb-3">
               Online Registration
             </span>
-            <h1 className="text-3xl sm:text-5xl font-black text-gray-900 tracking-tight">
+            <h2 className="text-3xl sm:text-4xl font-black text-gray-900 tracking-tight">
               Student Admission
-            </h1>
+            </h2>
             <p className="mt-3 text-sm sm:text-base text-gray-600 max-w-lg mx-auto">
-              Please complete all mandatory information and verify student Aadhaar for enrollment.
+              Please complete all mandatory information. Aadhaar format and checksum checks do not verify identity.
             </p>
           </div>
 
           {/* Form Card */}
-          <div className="bg-white rounded-3xl shadow-xl shadow-slate-200/60 overflow-hidden border border-gray-100 transition">
+          <TiltCard3D intensity={3} className="bg-white rounded-3xl shadow-xl shadow-slate-200/60 overflow-hidden border border-gray-100 transition">
             {/* Header Accent */}
             <div className="bg-gradient-to-r from-primary-700 via-primary-600 to-teal-600 py-6 px-8 text-white relative">
               <div className="flex justify-between items-center">
@@ -398,17 +409,10 @@ const AdmissionForm: React.FC = () => {
 
               {/* Aadhaar Verification Card */}
               <div className="space-y-3 pt-2">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center">
                   <h3 className="text-xs uppercase tracking-wider font-extrabold text-gray-400 flex items-center gap-1.5">
-                    2. UIDAI Aadhaar Verification
+                    2. Aadhaar Format and Checksum Check
                   </h3>
-                  <button
-                    type="button"
-                    onClick={handleQuickSampleAadhaar}
-                    className="text-[11px] font-bold text-primary-600 hover:text-primary-800 transition underline underline-offset-2"
-                  >
-                    Use Sample Valid Aadhaar
-                  </button>
                 </div>
 
                 <div className="p-5 rounded-2xl border-2 border-dashed border-primary-200 bg-primary-50/30 space-y-4">
@@ -432,10 +436,10 @@ const AdmissionForm: React.FC = () => {
                       whileHover={{ scale: 1.02 }}
                       whileTap={{ scale: 0.98 }}
                       type="button"
-                      disabled={aadhaarVerifying || rawAadhaar.length !== 12 || (aadhaarStatus?.verified ?? false)}
+                    disabled={aadhaarVerifying || rawAadhaar.length !== 12 || (aadhaarStatus?.checksumValid ?? false)}
                       onClick={handleVerifyAadhaar}
                       className={`px-5 py-3 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition shadow-sm ${
-                        aadhaarStatus?.verified
+                        aadhaarStatus?.checksumValid
                           ? 'bg-emerald-600 text-white cursor-default'
                           : rawAadhaar.length === 12
                           ? 'bg-primary-600 hover:bg-primary-700 text-white shadow-primary-200'
@@ -446,13 +450,13 @@ const AdmissionForm: React.FC = () => {
                         <>
                           <Loader2 className="w-4 h-4 animate-spin" /> Verifying...
                         </>
-                      ) : aadhaarStatus?.verified ? (
+                      ) : aadhaarStatus?.checksumValid ? (
                         <>
-                          <CheckCircle2 className="w-4 h-4" /> Verified
+                          <CheckCircle2 className="w-4 h-4" /> Checksum valid
                         </>
                       ) : (
                         <>
-                          <ShieldCheck className="w-4 h-4" /> Verify Aadhaar
+                          <ShieldCheck className="w-4 h-4" /> Check number
                         </>
                       )}
                     </motion.button>
@@ -466,12 +470,12 @@ const AdmissionForm: React.FC = () => {
                         animate={{ opacity: 1, height: 'auto' }}
                         exit={{ opacity: 0, height: 0 }}
                         className={`p-3.5 rounded-xl text-xs flex items-center gap-2.5 font-medium ${
-                          aadhaarStatus.verified
+                          aadhaarStatus.checksumValid
                             ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
                             : 'bg-rose-50 text-rose-800 border border-rose-200'
                         }`}
                       >
-                        {aadhaarStatus.verified ? (
+                        {aadhaarStatus.checksumValid ? (
                           <>
                             <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                             <div className="flex-1">
@@ -491,7 +495,7 @@ const AdmissionForm: React.FC = () => {
                   </AnimatePresence>
 
                   <p className="text-[11px] text-gray-500">
-                    Aadhaar digits are checked against the official UIDAI Verhoeff algorithm. Masked details (<span className="font-mono">XXXX-XXXX-1234</span>) are safely stored in the database.
+                    This checks only number format and checksum. It does not verify the holder’s identity with UIDAI. Only a masked value (<span className="font-mono">XXXX-XXXX-1234</span>) is stored.
                   </p>
                 </div>
               </div>
@@ -576,11 +580,11 @@ const AdmissionForm: React.FC = () => {
                 )}
               </motion.button>
             </form>
-          </div>
+          </TiltCard3D>
 
           <footer className="mt-10 text-center text-xs text-gray-400 space-y-1">
             <p>&copy; 2026 Madrasa Siddeeqiyah. All rights reserved.</p>
-            <p className="text-[11px] text-gray-400">UIDAI Verhoeff Checksum Verification Enabled &bull; Secure SQL Server Storage</p>
+            <p className="text-[11px] text-gray-400">Number format and checksum check only &bull; Aadhaar holder identity is not verified</p>
           </footer>
         </motion.div>
       </main>

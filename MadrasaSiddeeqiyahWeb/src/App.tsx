@@ -7,6 +7,7 @@ import StudentEdit from './pages/StudentEdit';
 import UserManagement from './pages/UserManagement';
 import PublicTransparency from './pages/PublicTransparency';
 import CampusesPage from './pages/CampusesPage';
+import IslamicAiAcademy from './pages/IslamicAiAcademy';
 import { authService } from './services/authService';
 
 const AdminRoute = ({ children }: { children: ReactNode }) => {
@@ -23,6 +24,8 @@ function App() {
           <Route path="/login" element={<Login />} />
           <Route path="/transparency" element={<PublicTransparency />} />
           <Route path="/campuses" element={<CampusesPage />} />
+          <Route path="/ai-tutor" element={<IslamicAiAcademy />} />
+          <Route path="/learn" element={<IslamicAiAcademy />} />
 
           {/* Admin-protected pages */}
           <Route path="/admin" element={<AdminRoute><AdminDashboard /></AdminRoute>} />

@@ -58,22 +58,26 @@ namespace MadrasaSiddeeqiyahAPI.DTOs
 
     public class FinanceSummaryDto
     {
-        public decimal TotalDonationsReceived { get; set; }
-        public decimal TotalExpensesSpent { get; set; }
-        public decimal NetBalance { get; set; }
-        public decimal AnnualBudgetGoal { get; set; }
-        public decimal RemainingBudgetNeeded { get; set; }
+        public decimal LifetimeDonationsReceived { get; set; }
+        public decimal LifetimeExpensesRecorded { get; set; }
+        public decimal RecordedNetDifference { get; set; }
         public List<CategorySpendingDto> CategoryBreakdown { get; set; } = new();
-        public List<ExpenseReadDto> RecentExpenses { get; set; } = new();
-        public List<DonationReadDto> RecentDonations { get; set; } = new();
         public int TotalCampuses { get; set; }
         public int TotalStudentsEnrolled { get; set; }
         public int TotalCapacity { get; set; }
     }
 
-    public class CampusDto
+    public class FinancePagedResult<T>
     {
-        public int Id { get; set; }
+        public List<T> Items { get; set; } = new();
+        public int TotalCount { get; set; }
+        public int PageNumber { get; set; }
+        public int PageSize { get; set; }
+        public int TotalPages { get; set; }
+    }
+
+    public class CampusCreateDto
+    {
         public string Name { get; set; } = string.Empty;
         public string BranchCode { get; set; } = string.Empty;
         public string Address { get; set; } = string.Empty;
@@ -81,15 +85,20 @@ namespace MadrasaSiddeeqiyahAPI.DTOs
         public string State { get; set; } = string.Empty;
         public double Latitude { get; set; }
         public double Longitude { get; set; }
-        public string GoogleMapEmbedUrl { get; set; } = string.Empty;
         public int StudentCapacity { get; set; }
         public int CurrentStudents { get; set; }
         public decimal AnnualBudget { get; set; }
-        public decimal TotalSpent { get; set; }
-        public decimal TotalReceived { get; set; }
-        public string InchargePerson { get; set; } = string.Empty;
-        public string ContactPhone { get; set; } = string.Empty;
+    }
+
+    public class CampusDto
+    {
+        public int Id { get; set; }
+        public string Name { get; set; } = string.Empty;
+        public string BranchCode { get; set; } = string.Empty;
+        public string City { get; set; } = string.Empty;
+        public string State { get; set; } = string.Empty;
+        public int StudentCapacity { get; set; }
+        public int CurrentStudents { get; set; }
         public double CapacityUtilizationPercentage => StudentCapacity > 0 ? Math.Round((double)CurrentStudents / StudentCapacity * 100, 1) : 0;
-        public decimal RemainingBudget => AnnualBudget - TotalSpent;
     }
 }

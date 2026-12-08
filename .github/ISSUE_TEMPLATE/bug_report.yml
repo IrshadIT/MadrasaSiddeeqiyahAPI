@@ -1,0 +1,36 @@
+name: Bug report
+description: Report a reproducible application defect.
+title: "bug: "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "Do not include passwords, access tokens, personal data, or production secrets. For suspected security vulnerabilities, use the private reporting path in SECURITY.md."
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What happened and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Provide the minimum safe reproduction steps.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: For example, local Development or test environment; do not include secret values.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Sanitized logs
+      description: Remove tokens, passwords, connection strings, and personal data before posting.
+    validations:
+      required: false

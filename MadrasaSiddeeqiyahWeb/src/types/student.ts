@@ -19,8 +19,6 @@ export interface StudentCreateDto {
   course: string;
   hostelRequired: boolean;
   aadhaarNumber?: string;
-  isAadhaarVerified?: boolean;
-  aadhaarVerifiedAt?: string | null;
 }
 
 export interface StudentUpdateDto {
@@ -30,8 +28,6 @@ export interface StudentUpdateDto {
   course: string;
   hostelRequired: boolean;
   aadhaarNumber?: string;
-  isAadhaarVerified?: boolean;
-  aadhaarVerifiedAt?: string | null;
   status: 'Pending' | 'Approved' | 'Rejected';
 }
 
@@ -71,7 +67,7 @@ export interface AadhaarVerifyResponse {
   isVerified: boolean;
   maskedAadhaar: string;
   message: string;
-  verifiedAt: string;
+  verifiedAt: string | null;
 }
 
 export interface Course {

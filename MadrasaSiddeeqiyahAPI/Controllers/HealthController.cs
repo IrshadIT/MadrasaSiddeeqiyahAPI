@@ -10,16 +10,14 @@ namespace MadrasaSiddeeqiyahAPI.Controllers
     public class HealthController : ControllerBase
     {
         private readonly AppDbContext _context;
-        private readonly IHostEnvironment _env;
 
-        public HealthController(AppDbContext context, IHostEnvironment env)
+        public HealthController(AppDbContext context)
         {
             _context = context;
-            _env = env;
         }
 
         /// <summary>
-        /// Check API and Database health status
+        /// Check API readiness without disclosing infrastructure details.
         /// </summary>
         [HttpGet]
         public async Task<ActionResult<HealthCheckResponseDto>> GetHealth()
@@ -36,10 +34,7 @@ namespace MadrasaSiddeeqiyahAPI.Controllers
 
             var response = new HealthCheckResponseDto
             {
-                Status = dbHealthy ? "Healthy" : "Degraded",
-                Database = dbHealthy ? "Connected" : "Disconnected",
-                ServerTimeUtc = DateTime.UtcNow,
-                Environment = _env.EnvironmentName
+                Status = dbHealthy ? "Healthy" : "Degraded"
             };
 
             if (!dbHealthy)

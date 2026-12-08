@@ -14,14 +14,20 @@ namespace MadrasaSiddeeqiyahAPI.Services
     {
         Task<FinanceSummaryDto> GetPublicSummaryAsync();
 
-        Task<List<ExpenseReadDto>> GetExpensesAsync(
+        Task<FinancePagedResult<ExpenseReadDto>> GetExpensesAsync(
             string? category,
-            string? campus);
+            string? campus,
+            int pageNumber,
+            int pageSize);
 
         Task<ExpenseReadDto> CreateExpenseAsync(
             ExpenseCreateDto dto);
 
-        Task<List<DonationReadDto>> GetDonationsAsync();
+        Task<FinancePagedResult<DonationReadDto>> GetDonationsAsync(
+            int pageNumber,
+            int pageSize);
+
+        Task<CampusDto> CreateCampusAsync(CampusCreateDto dto);
 
         Task<DonationReadDto> CreateDonationAsync(
             DonationCreateDto dto);
@@ -64,66 +70,30 @@ namespace MadrasaSiddeeqiyahAPI.Services
                 .AsNoTracking()
                 .ToListAsync();
 
-            var annualGoal = campuses.Sum(c => c.AnnualBudget);
-
-            if (annualGoal <= 0)
-            {
-                annualGoal = 3000000m;
-            }
-
-            var recentExpenses = await _context.Expenses
+            var categoryTotals = await _context.Expenses
                 .AsNoTracking()
-                .OrderByDescending(e => e.Date)
-                .Take(15)
-                .Select(e => MapExpense(e))
+                .GroupBy(e => e.Category)
+                .Select(g => new { Category = g.Key, Amount = g.Sum(e => e.Amount) })
                 .ToListAsync();
 
-            var recentDonations = await _context.Donations
-                .AsNoTracking()
-                .OrderByDescending(d => d.Date)
-                .Take(10)
-                .Select(d => MapDonation(d))
-                .ToListAsync();
-
-            var expenseList = await _context.Expenses
-                .AsNoTracking()
-                .ToListAsync();
-
-            var categoryBreakdown =
-                new List<CategorySpendingDto>();
-
-            if (totalExpenses > 0)
-            {
-                categoryBreakdown = expenseList
-                    .GroupBy(e => e.Category)
-                    .Select(g => new CategorySpendingDto
-                    {
-                        Category = g.Key,
-                        Amount = g.Sum(e => e.Amount),
-                        Percentage = Math.Round(
-                            (double)(
-                                g.Sum(e => e.Amount) / totalExpenses
-                            ) * 100,
-                            1)
-                    })
-                    .OrderByDescending(c => c.Amount)
-                    .ToList();
-            }
+            var categoryBreakdown = categoryTotals
+                .Select(item => new CategorySpendingDto
+                {
+                    Category = item.Category,
+                    Amount = item.Amount,
+                    Percentage = totalExpenses > 0
+                        ? Math.Round((double)(item.Amount / totalExpenses * 100m), 1)
+                        : 0
+                })
+                .OrderByDescending(item => item.Amount)
+                .ToList();
 
             return new FinanceSummaryDto
             {
-                TotalDonationsReceived = totalDonations,
-                TotalExpensesSpent = totalExpenses,
-                NetBalance = totalDonations - totalExpenses,
-                AnnualBudgetGoal = annualGoal,
-
-                RemainingBudgetNeeded = Math.Max(
-                    0m,
-                    annualGoal - totalDonations),
-
+                LifetimeDonationsReceived = totalDonations,
+                LifetimeExpensesRecorded = totalExpenses,
+                RecordedNetDifference = totalDonations - totalExpenses,
                 CategoryBreakdown = categoryBreakdown,
-                RecentExpenses = recentExpenses,
-                RecentDonations = recentDonations,
                 TotalCampuses = campuses.Count,
 
                 TotalStudentsEnrolled =
@@ -138,9 +108,11 @@ namespace MadrasaSiddeeqiyahAPI.Services
         // GET EXPENSES
         // ----------------------------------------------------
 
-        public async Task<List<ExpenseReadDto>> GetExpensesAsync(
+        public async Task<FinancePagedResult<ExpenseReadDto>> GetExpensesAsync(
             string? category,
-            string? campus)
+            string? campus,
+            int requestedPageNumber,
+            int requestedPageSize)
         {
             var query = _context.Expenses.AsNoTracking();
 
@@ -166,10 +138,17 @@ namespace MadrasaSiddeeqiyahAPI.Services
                     e => e.CampusName == campusFilter);
             }
 
-            return await query
+            var (pageNumber, pageSize) = NormalizePage(requestedPageNumber, requestedPageSize);
+            var totalCount = await query.CountAsync();
+            var items = await query
                 .OrderByDescending(e => e.Date)
+                .ThenByDescending(e => e.Id)
+                .Skip((pageNumber - 1) * pageSize)
+                .Take(pageSize)
                 .Select(e => MapExpense(e))
                 .ToListAsync();
+
+            return CreatePage(items, totalCount, pageNumber, pageSize);
         }
 
         // ----------------------------------------------------
@@ -223,13 +202,83 @@ namespace MadrasaSiddeeqiyahAPI.Services
         // GET DONATIONS
         // ----------------------------------------------------
 
-        public async Task<List<DonationReadDto>> GetDonationsAsync()
+        public async Task<FinancePagedResult<DonationReadDto>> GetDonationsAsync(
+            int requestedPageNumber,
+            int requestedPageSize)
         {
-            return await _context.Donations
+            var (pageNumber, pageSize) = NormalizePage(requestedPageNumber, requestedPageSize);
+            var query = _context.Donations.AsNoTracking();
+            var totalCount = await query.CountAsync();
+            var items = await query
                 .AsNoTracking()
                 .OrderByDescending(d => d.Date)
+                .ThenByDescending(d => d.Id)
+                .Skip((pageNumber - 1) * pageSize)
+                .Take(pageSize)
                 .Select(d => MapDonation(d))
                 .ToListAsync();
+
+            return CreatePage(items, totalCount, pageNumber, pageSize);
+        }
+
+        public async Task<CampusDto> CreateCampusAsync(CampusCreateDto dto)
+        {
+            if (dto == null)
+            {
+                throw new ArgumentException("Campus details are required.", nameof(dto));
+            }
+
+            var name = dto.Name?.Trim();
+            var branchCode = dto.BranchCode?.Trim();
+            var address = dto.Address?.Trim();
+            var city = dto.City?.Trim();
+            var state = dto.State?.Trim();
+
+            if (string.IsNullOrWhiteSpace(name) || name.Length > 160 ||
+                string.IsNullOrWhiteSpace(branchCode) || branchCode.Length > 32 ||
+                string.IsNullOrWhiteSpace(address) || address.Length > 300 ||
+                string.IsNullOrWhiteSpace(city) || city.Length > 100 ||
+                string.IsNullOrWhiteSpace(state) || state.Length > 100)
+            {
+                throw new ArgumentException("Campus name, branch code, address, city, and state are required and must be within their length limits.", nameof(dto));
+            }
+
+            if (dto.Latitude is < -90 or > 90 || dto.Longitude is < -180 or > 180 ||
+                dto.StudentCapacity <= 0 || dto.CurrentStudents < 0 ||
+                dto.CurrentStudents > dto.StudentCapacity || dto.AnnualBudget < 0)
+            {
+                throw new ArgumentException("Campus coordinates, capacity, enrollment, or budget are invalid.", nameof(dto));
+            }
+
+            var alreadyExists = await _context.Campuses.AnyAsync(c =>
+                c.Name == name || c.BranchCode == branchCode);
+            if (alreadyExists)
+            {
+                throw new InvalidOperationException("A campus with this name or branch code already exists.");
+            }
+
+            var campus = new Campus
+            {
+                Name = name,
+                BranchCode = branchCode,
+                Address = address,
+                City = city,
+                State = state,
+                Latitude = dto.Latitude,
+                Longitude = dto.Longitude,
+                StudentCapacity = dto.StudentCapacity,
+                CurrentStudents = dto.CurrentStudents,
+                AnnualBudget = dto.AnnualBudget,
+                TotalSpent = 0m,
+                TotalReceived = 0m,
+                GoogleMapEmbedUrl = string.Empty,
+                InchargePerson = string.Empty,
+                ContactPhone = string.Empty
+            };
+
+            _context.Campuses.Add(campus);
+            await _context.SaveChangesAsync();
+            return MapPublicCampus(campus);
         }
 
         // ----------------------------------------------------
@@ -293,46 +342,7 @@ namespace MadrasaSiddeeqiyahAPI.Services
                 .AsNoTracking()
                 .OrderBy(c => c.Id)
                 .ToListAsync();
-
-            var expenseTotals = await _context.Expenses
-                .AsNoTracking()
-                .GroupBy(e => e.CampusName)
-                .Select(g => new
-                {
-                    CampusName = g.Key,
-                    Total = g.Sum(e => e.Amount)
-                })
-                .ToDictionaryAsync(
-                    x => x.CampusName,
-                    x => x.Total);
-
-            var donationTotals = await _context.Donations
-                .AsNoTracking()
-                .GroupBy(d => d.CampusName)
-                .Select(g => new
-                {
-                    CampusName = g.Key,
-                    Total = g.Sum(d => d.Amount)
-                })
-                .ToDictionaryAsync(
-                    x => x.CampusName,
-                    x => x.Total);
-
-            return campuses.Select(c =>
-            {
-                expenseTotals.TryGetValue(
-                    c.Name,
-                    out var totalSpent);
-
-                donationTotals.TryGetValue(
-                    c.Name,
-                    out var totalReceived);
-
-                return MapCampus(
-                    c,
-                    totalSpent,
-                    totalReceived);
-            }).ToList();
+            return campuses.Select(MapPublicCampus).ToList();
         }
 
         // ----------------------------------------------------
@@ -351,20 +361,7 @@ namespace MadrasaSiddeeqiyahAPI.Services
                 return null;
             }
 
-            var totalSpent = await _context.Expenses
-                .AsNoTracking()
-                .Where(e => e.CampusName == campus.Name)
-                .SumAsync(e => (decimal?)e.Amount) ?? 0m;
-
-            var totalReceived = await _context.Donations
-                .AsNoTracking()
-                .Where(d => d.CampusName == campus.Name)
-                .SumAsync(d => (decimal?)d.Amount) ?? 0m;
-
-            return MapCampus(
-                campus,
-                totalSpent,
-                totalReceived);
+            return MapPublicCampus(campus);
         }
 
         // ----------------------------------------------------
@@ -498,30 +495,41 @@ namespace MadrasaSiddeeqiyahAPI.Services
             };
         }
 
-        private static CampusDto MapCampus(
-            Campus c,
-            decimal totalSpent,
-            decimal totalReceived)
+        private static CampusDto MapPublicCampus(Campus c)
         {
             return new CampusDto
             {
                 Id = c.Id,
                 Name = c.Name,
                 BranchCode = c.BranchCode,
-                Address = c.Address,
                 City = c.City,
                 State = c.State,
-                Latitude = c.Latitude,
-                Longitude = c.Longitude,
-                GoogleMapEmbedUrl = c.GoogleMapEmbedUrl,
                 StudentCapacity = c.StudentCapacity,
-                CurrentStudents = c.CurrentStudents,
-                AnnualBudget = c.AnnualBudget,
-                TotalSpent = totalSpent,
-                TotalReceived = totalReceived,
-                InchargePerson = c.InchargePerson,
-                ContactPhone = c.ContactPhone
+                CurrentStudents = c.CurrentStudents
             };
         }
+
+        private static (int PageNumber, int PageSize) NormalizePage(
+            int requestedPageNumber,
+            int requestedPageSize)
+        {
+            var pageSize = requestedPageSize <= 0 ? 20 : Math.Min(requestedPageSize, 100);
+            var pageNumber = requestedPageNumber <= 0 ? 1 : requestedPageNumber;
+            pageNumber = Math.Min(pageNumber, int.MaxValue / pageSize);
+            return (pageNumber, pageSize);
+        }
+
+        private static FinancePagedResult<T> CreatePage<T>(
+            List<T> items,
+            int totalCount,
+            int pageNumber,
+            int pageSize) => new()
+        {
+            Items = items,
+            TotalCount = totalCount,
+            PageNumber = pageNumber,
+            PageSize = pageSize,
+            TotalPages = (int)Math.Ceiling(totalCount / (double)pageSize)
+        };
     }
 }

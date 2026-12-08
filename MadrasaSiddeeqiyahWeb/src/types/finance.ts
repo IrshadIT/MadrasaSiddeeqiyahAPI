@@ -26,15 +26,19 @@ export interface CategorySpending {
   percentage: number;
 }
 
+export interface FinancePage<T> {
+  items: T[];
+  totalCount: number;
+  pageNumber: number;
+  pageSize: number;
+  totalPages: number;
+}
+
 export interface FinanceSummary {
-  totalDonationsReceived: number;
-  totalExpensesSpent: number;
-  netBalance: number;
-  annualBudgetGoal: number;
-  remainingBudgetNeeded: number;
+  lifetimeDonationsReceived: number;
+  lifetimeExpensesRecorded: number;
+  recordedNetDifference: number;
   categoryBreakdown: CategorySpending[];
-  recentExpenses: ExpenseItem[];
-  recentDonations: DonationItem[];
   totalCampuses: number;
   totalStudentsEnrolled: number;
   totalCapacity: number;
@@ -44,19 +48,9 @@ export interface CampusItem {
   id: number;
   name: string;
   branchCode: string;
-  address: string;
   city: string;
   state: string;
-  latitude: number;
-  longitude: number;
-  googleMapEmbedUrl: string;
   studentCapacity: number;
   currentStudents: number;
-  annualBudget: number;
-  totalSpent: number;
-  totalReceived: number;
-  inchargePerson: string;
-  contactPhone: string;
   capacityUtilizationPercentage: number;
-  remainingBudget: number;
 }

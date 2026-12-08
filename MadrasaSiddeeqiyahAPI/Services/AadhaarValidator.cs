@@ -35,7 +35,7 @@ namespace MadrasaSiddeeqiyahAPI.Services
         };
 
         /// <summary>
-        /// Validates an Aadhaar number using UIDAI format rules and the Verhoeff algorithm.
+        /// Checks the Aadhaar-shaped number format and Verhoeff checksum. It does not verify identity.
         /// </summary>
         public static (bool IsValid, string Message, string Masked) Validate(string? rawAadhaar)
         {
@@ -47,7 +47,7 @@ namespace MadrasaSiddeeqiyahAPI.Services
             // Strip spaces and hyphens
             var cleaned = Regex.Replace(rawAadhaar, @"[\s\-]", "");
 
-            if (!Regex.IsMatch(cleaned, @"^\d{12}$"))
+            if (!Regex.IsMatch(cleaned, @"^[0-9]{12}$"))
             {
                 return (false, "Aadhaar number must be exactly 12 numeric digits.", string.Empty);
             }
@@ -72,22 +72,48 @@ namespace MadrasaSiddeeqiyahAPI.Services
 
             if (c != 0)
             {
-                // Check if demo bypass is requested or provide checksum error
                 return (false, "Invalid Aadhaar number (Verhoeff checksum verification failed).", masked);
             }
 
-            return (true, "Aadhaar number verified successfully with UIDAI standard checksum.", masked);
+            return (true, "Format and checksum passed. Identity has not been verified.", masked);
         }
 
-        public static string Mask(string cleaned)
+        public static string Mask(string? value)
         {
-            if (string.IsNullOrEmpty(cleaned) || cleaned.Length < 4) return cleaned;
-            var cleanDigits = Regex.Replace(cleaned, @"[\s\-]", "");
-            if (cleanDigits.Length == 12)
+            if (string.IsNullOrWhiteSpace(value))
             {
-                return $"XXXX-XXXX-{cleanDigits.Substring(8, 4)}";
+                return string.Empty;
             }
-            return cleaned;
+
+            var compactValue = Regex.Replace(value, @"[\s\-]", "");
+            if (Regex.IsMatch(compactValue, @"^[0-9]{12}$"))
+            {
+                return $"XXXX-XXXX-{compactValue[^4..]}";
+            }
+
+            if (Regex.IsMatch(compactValue, @"^X{8}[0-9]{4}$", RegexOptions.IgnoreCase))
+            {
+                return $"XXXX-XXXX-{compactValue[^4..]}";
+            }
+
+            // Legacy malformed values may still contain a complete identifier.
+            // Do not echo them back in a DTO, export, or UI.
+            return "REDACTED";
+        }
+
+        public static bool IsValidForStorage(string? value)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                return true;
+            }
+
+            if (Regex.IsMatch(value.Trim(), @"^XXXX-XXXX-[0-9]{4}$", RegexOptions.IgnoreCase))
+            {
+                return true;
+            }
+
+            return Validate(value).IsValid;
         }
     }
 }

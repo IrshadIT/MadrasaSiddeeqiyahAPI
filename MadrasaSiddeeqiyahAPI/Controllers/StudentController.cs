@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using MadrasaSiddeeqiyahAPI.DTOs;
 using MadrasaSiddeeqiyahAPI.Services;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace MadrasaSiddeeqiyahAPI.Controllers
 {
@@ -18,6 +19,7 @@ namespace MadrasaSiddeeqiyahAPI.Controllers
 
         // POST: api/Student - Save new admission (Public)
         [HttpPost]
+        [EnableRateLimiting("admission")]
         public async Task<ActionResult<StudentReadDto>> PostStudent(StudentCreateDto studentDto)
         {
             var result = await _studentService.CreateStudentAsync(studentDto);
@@ -77,6 +79,11 @@ namespace MadrasaSiddeeqiyahAPI.Controllers
         [Authorize(Roles = "Admin")]
         public async Task<IActionResult> UpdateStatus(int id, [FromBody] StudentStatusUpdateDto statusUpdate)
         {
+            if (statusUpdate == null || !StudentStatuses.IsValid(statusUpdate.Status))
+            {
+                return BadRequest(new { message = "Status must be Pending, Approved, or Rejected." });
+            }
+
             var success = await _studentService.UpdateStudentStatusAsync(id, statusUpdate.Status);
             if (!success) return NotFound();
             return NoContent();
@@ -90,8 +97,9 @@ namespace MadrasaSiddeeqiyahAPI.Controllers
             return Ok(courses);
         }
 
-        // POST: api/Student/verify-aadhaar - Validate and verify an Aadhaar number using UIDAI Verhoeff algorithm (Public)
+        // POST: api/Student/verify-aadhaar - Check Aadhaar format and Verhoeff checksum (Public)
         [HttpPost("verify-aadhaar")]
+        [EnableRateLimiting("admission")]
         public ActionResult<AadhaarVerifyResponseDto> VerifyAadhaar([FromBody] AadhaarVerifyRequestDto request)
         {
             if (request == null || string.IsNullOrWhiteSpace(request.AadhaarNumber))
@@ -118,12 +126,14 @@ namespace MadrasaSiddeeqiyahAPI.Controllers
         [Authorize(Roles = "Admin")]
         public async Task<IActionResult> BulkUpdateStatus([FromBody] StudentBulkStatusUpdateDto bulkDto)
         {
-            if (bulkDto == null || !bulkDto.StudentIds.Any() || string.IsNullOrWhiteSpace(bulkDto.Status))
+            if (bulkDto == null || bulkDto.StudentIds == null || !bulkDto.StudentIds.Any() ||
+                bulkDto.StudentIds.Count > StudentStatuses.MaximumBulkUpdateCount ||
+                !StudentStatuses.IsValid(bulkDto.Status))
             {
-                return BadRequest(new { message = "Student IDs and a valid status are required." });
+                return BadRequest(new { message = $"Provide 1 to {StudentStatuses.MaximumBulkUpdateCount} student IDs and a valid status." });
             }
 
-            var updatedCount = await _studentService.BulkUpdateStatusAsync(bulkDto.StudentIds, bulkDto.Status);
+            var updatedCount = await _studentService.BulkUpdateStatusAsync(bulkDto.StudentIds.Distinct().ToList(), bulkDto.Status);
             return Ok(new { updatedCount, message = $"Successfully updated {updatedCount} applications to {bulkDto.Status}." });
         }
 

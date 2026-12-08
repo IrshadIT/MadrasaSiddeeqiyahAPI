@@ -1,0 +1,67 @@
+# COPY THIS FILE to .github/workflows/sonarqube.yml ONLY AFTER:
+# 1) Creating a SonarQube Cloud project linked to this GitHub repository.
+# 2) Adding repository secret SONAR_TOKEN.
+# 3) Adding repository variables SONAR_ORGANIZATION and SONAR_PROJECT_KEY.
+# Do not make this a required check before the first successful analysis has run.
+name: SonarQube Cloud
+
+on:
+  pull_request:
+    branches: [main, master]
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sonar-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    name: SonarQube Cloud analysis
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out complete history for analysis
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Set up .NET 8
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Install SonarScanner for .NET
+        run: dotnet tool install --global dotnet-sonarscanner
+
+      - name: Begin SonarQube analysis
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_ORGANIZATION: ${{ vars.SONAR_ORGANIZATION }}
+          SONAR_PROJECT_KEY: ${{ vars.SONAR_PROJECT_KEY }}
+        run: |
+          if [ -z "$SONAR_TOKEN" ] || [ -z "$SONAR_ORGANIZATION" ] || [ -z "$SONAR_PROJECT_KEY" ]; then
+            echo "SONAR_TOKEN secret and SONAR_ORGANIZATION / SONAR_PROJECT_KEY variables must be configured." >&2
+            exit 1
+          fi
+          dotnet sonarscanner begin \
+            /k:"$SONAR_PROJECT_KEY" \
+            /o:"$SONAR_ORGANIZATION" \
+            /d:sonar.token="$SONAR_TOKEN" \
+            /d:sonar.qualitygate.wait=true
+
+      - name: Restore dependencies
+        run: dotnet restore ./MadrasaSiddeeqiyahAPI.sln
+
+      - name: Build Release under SonarScanner
+        run: dotnet build ./MadrasaSiddeeqiyahAPI.sln --configuration Release --no-restore
+
+      - name: End SonarQube analysis and wait for Quality Gate
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: dotnet sonarscanner end /d:sonar.token="$SONAR_TOKEN"

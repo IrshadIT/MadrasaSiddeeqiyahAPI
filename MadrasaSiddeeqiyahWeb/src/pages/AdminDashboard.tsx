@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { studentService } from '../services/studentService';
 import { authService } from '../services/authService';
 import { useNavigate } from 'react-router-dom';
@@ -29,26 +29,42 @@ const AdminDashboard: React.FC = () => {
   const [pageNumber, setPageNumber] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [totalPages, setTotalPages] = useState(0);
-  const [currentUser, setCurrentUser] = useState<{ username: string; role: string } | null>(null);
+  const currentUser = authService.getCurrentUser();
   const navigate = useNavigate();
 
-  useEffect(() => {
-    setCurrentUser(authService.getCurrentUser());
-    loadDashboard();
-  }, []);
+  const fetchDashboard = useCallback(() => Promise.all([
+    studentService.getSummary(),
+    studentService.getAll({ searchTerm, status: statusFilter, pageNumber, pageSize }),
+  ]), [searchTerm, statusFilter, pageNumber, pageSize]);
 
   useEffect(() => {
-    loadDashboard();
-  }, [searchTerm, statusFilter, pageNumber, pageSize]);
+    let active = true;
+    void fetchDashboard()
+      .then(([summaryData, pagedData]) => {
+        if (!active) return;
+        setSummary(summaryData);
+        setStudents(pagedData.items);
+        setTotalPages(pagedData.totalPages);
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+        console.error('Failed to load dashboard', err);
+        setStudents([]);
+        setSummary(null);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
 
-  const loadDashboard = async () => {
+    return () => {
+      active = false;
+    };
+  }, [fetchDashboard]);
+
+  const reloadDashboard = async () => {
     setLoading(true);
     try {
-      const [summaryData, pagedData] = await Promise.all([
-        studentService.getSummary(),
-        studentService.getAll({ searchTerm, status: statusFilter, pageNumber, pageSize }),
-      ]);
-
+      const [summaryData, pagedData] = await fetchDashboard();
       setSummary(summaryData);
       setStudents(pagedData.items);
       setTotalPages(pagedData.totalPages);
@@ -69,7 +85,7 @@ const AdminDashboard: React.FC = () => {
   const handleStatusUpdate = async (id: number, status: string) => {
     try {
       await studentService.updateStatus(id, { status });
-      loadDashboard();
+      await reloadDashboard();
     } catch (err) {
       alert('Failed to update status');
       console.error(err);
@@ -81,7 +97,7 @@ const AdminDashboard: React.FC = () => {
 
     try {
       await studentService.delete(id);
-      loadDashboard();
+      await reloadDashboard();
     } catch (err) {
       alert('Failed to delete application');
       console.error(err);
@@ -161,6 +177,7 @@ const AdminDashboard: React.FC = () => {
                 placeholder="Search name or phone..."
                 value={searchTerm}
                 onChange={(e) => {
+                  setLoading(true);
                   setSearchTerm(e.target.value);
                   setPageNumber(1);
                 }}
@@ -170,6 +187,7 @@ const AdminDashboard: React.FC = () => {
             <select
               value={statusFilter}
               onChange={(e) => {
+                setLoading(true);
                 setStatusFilter(e.target.value);
                 setPageNumber(1);
               }}
@@ -220,6 +238,7 @@ const AdminDashboard: React.FC = () => {
                 <select
                   value={pageSize}
                   onChange={(e) => {
+                    setLoading(true);
                     setPageSize(Number(e.target.value));
                     setPageNumber(1);
                   }}
@@ -265,11 +284,6 @@ const AdminDashboard: React.FC = () => {
                             <div className="mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-emerald-50 text-emerald-800 text-[11px] font-mono border border-emerald-200">
                               <ShieldCheck className="w-3 h-3 text-emerald-600" />
                               <span>{student.aadhaarNumber}</span>
-                              {student.isAadhaarVerified && (
-                                <span className="text-[9px] bg-emerald-200 text-emerald-900 px-1 py-0.2 rounded font-sans font-bold">
-                                  UIDAI
-                                </span>
-                              )}
                             </div>
                           )}
                         </td>
@@ -351,14 +365,20 @@ const AdminDashboard: React.FC = () => {
             <div className="flex items-center gap-3">
               <button
                 disabled={pageNumber <= 1}
-                onClick={() => setPageNumber((prev) => Math.max(prev - 1, 1))}
+                onClick={() => {
+                  setLoading(true);
+                  setPageNumber((prev) => Math.max(prev - 1, 1));
+                }}
                 className="px-4 py-2 rounded-xl border border-gray-200 bg-white text-sm font-medium text-gray-700 disabled:opacity-50"
               >
                 Previous
               </button>
               <button
                 disabled={pageNumber >= totalPages}
-                onClick={() => setPageNumber((prev) => Math.min(prev + 1, totalPages))}
+                onClick={() => {
+                  setLoading(true);
+                  setPageNumber((prev) => Math.min(prev + 1, totalPages));
+                }}
                 className="px-4 py-2 rounded-xl border border-gray-200 bg-white text-sm font-medium text-gray-700 disabled:opacity-50"
               >
                 Next
