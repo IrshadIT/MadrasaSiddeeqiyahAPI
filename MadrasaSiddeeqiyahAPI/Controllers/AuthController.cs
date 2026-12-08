@@ -184,10 +184,11 @@ public IActionResult ChangePassword(
 
         // ----------------------------------------------------
         // POST: api/Auth/register
-        // Only an authenticated administrator can create users.
+        // Public registration for standard User accounts only.
+        // Admin and Teacher roles require an authorized administrative
+        // provisioning operation separate from public registration.
         // ----------------------------------------------------
 
-        [Authorize(Roles = "Admin")]
         [HttpPost("register")]
         public IActionResult Register(
             [FromBody] RegisterDto registerDto)
@@ -221,30 +222,22 @@ public IActionResult ChangePassword(
                 });
             }
 
-            var requestedRole =
-                string.IsNullOrWhiteSpace(registerDto.Role)
-                    ? "User"
-                    : registerDto.Role.Trim();
-
-            // Only the explicitly supported roles are accepted.
-            if (!requestedRole.Equals(
-                    "User",
-                    StringComparison.OrdinalIgnoreCase) &&
-                !requestedRole.Equals(
-                    "Admin",
-                    StringComparison.OrdinalIgnoreCase))
+            // Public registration can only create standard User accounts.
+            // Admin and Teacher roles require an authorized administrative
+            // provisioning operation separate from public registration.
+            // Client-submitted role values are ignored; any attempt to
+            // self-assign a privileged role is rejected.
+            var requestedRole = registerDto.Role?.Trim();
+            if (!string.IsNullOrWhiteSpace(requestedRole) &&
+                !requestedRole.Equals("User", StringComparison.OrdinalIgnoreCase))
             {
                 return BadRequest(new
                 {
-                    message = "Role must be either User or Admin."
+                    message = "Public registration only supports the User role."
                 });
             }
 
-            var role = requestedRole.Equals(
-                "Admin",
-                StringComparison.OrdinalIgnoreCase)
-                    ? "Admin"
-                    : "User";
+            var role = "User";
 
             if (_context.Users.Any(u => u.Username == username))
             {

@@ -3,12 +3,13 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using MadrasaSiddeeqiyahAPI.DTOs;
+using Microsoft.AspNetCore.Hosting;
 
 namespace MadrasaSiddeeqiyahAPI.Services
 {
     public interface IIslamicAiTutorService
     {
-        Task<IslamicAiAnswerDto> AskAsync(IslamicAiQuestionRequest request, CancellationToken cancellationToken = default);
+        Task<IslamicAiAnswerDto> AskAsync(IslamicAiQuestionRequest request, string? userId, CancellationToken cancellationToken = default);
         IReadOnlyList<IslamicCurriculumModuleDto> GetCurriculum();
         IslamicQuizResponseDto GenerateQuiz(IslamicQuizRequest request);
     }
@@ -28,19 +29,23 @@ namespace MadrasaSiddeeqiyahAPI.Services
         private readonly IHttpClientFactory _httpClientFactory;
         private readonly IConfiguration _configuration;
         private readonly ILogger<IslamicAiTutorService> _logger;
+        private readonly IHostEnvironment _environment;
 
         public IslamicAiTutorService(
             IHttpClientFactory httpClientFactory,
             IConfiguration configuration,
-            ILogger<IslamicAiTutorService> logger)
+            ILogger<IslamicAiTutorService> logger,
+            IHostEnvironment environment)
         {
             _httpClientFactory = httpClientFactory;
             _configuration = configuration;
             _logger = logger;
+            _environment = environment;
         }
 
         public async Task<IslamicAiAnswerDto> AskAsync(
             IslamicAiQuestionRequest request,
+            string? userId,
             CancellationToken cancellationToken = default)
         {
             var sanitizedQuestion = SanitizeText(request.Question);
@@ -65,21 +70,36 @@ namespace MadrasaSiddeeqiyahAPI.Services
             }
 
             var matchedEntry = MatchKnowledgeEntry(sanitizedQuestion, requestedTopic);
-            var externalAnswer = await TryQueryExternalFreeAiAsync(
-                sanitizedQuestion,
-                requestedTopic,
-                level,
-                request.History,
-                cancellationToken);
 
-            if (!string.IsNullOrWhiteSpace(externalAnswer.Text))
+            // In production, never call external cloud AI providers with student data.
+            // External providers are only available in Development for testing.
+            string? externalAnswerText = null;
+            string? externalProviderLabel = null;
+
+            if (_environment.IsDevelopment())
+            {
+                var externalAnswer = await TryQueryExternalFreeAiAsync(
+                    sanitizedQuestion,
+                    requestedTopic,
+                    level,
+                    request.History,
+                    cancellationToken);
+                externalAnswerText = externalAnswer.Text;
+                externalProviderLabel = externalAnswer.ProviderLabel;
+            }
+            else
+            {
+                _logger.LogInformation("External AI provider disabled in non-Development environment; using built-in knowledge base only.");
+            }
+
+            if (!string.IsNullOrWhiteSpace(externalAnswerText))
             {
                 return new IslamicAiAnswerDto
                 {
-                    Answer = externalAnswer.Text,
+                    Answer = externalAnswerText,
                     Topic = matchedEntry?.Topic ?? (string.IsNullOrWhiteSpace(requestedTopic) ? "Islamic Education" : requestedTopic),
                     Level = level,
-                    ProviderMode = externalAnswer.ProviderLabel,
+                    ProviderMode = externalProviderLabel ?? string.Empty,
                     UsedExternalAi = true,
                     SafetyFiltered = false,
                     ScriptBlock = matchedEntry?.ScriptBlock,
@@ -87,6 +107,20 @@ namespace MadrasaSiddeeqiyahAPI.Services
                     StudyTips = matchedEntry?.StudyTips.ToList() ?? DefaultStudyTips(level),
                     FollowUpSuggestions = matchedEntry?.FollowUps.ToList() ?? DefaultFollowUps()
                 };
+            }
+
+            // No verified knowledge entry matched — return safe refusal, not a generic fallback
+            // that could be mistaken for verified Quranic/Hadith scholarship.
+            if (matchedEntry == null)
+            {
+                return BuildUnsupportedContentResponse(level, requestedTopic);
+            }
+
+            // In Production, never serve built-in knowledge base content as verified
+            // scholarship. Only Development may return mock/test content.
+            if (!_environment.IsDevelopment())
+            {
+                return BuildUnsupportedContentResponse(level, requestedTopic);
             }
 
             return BuildBuiltInAnswer(sanitizedQuestion, requestedTopic, level, matchedEntry);
@@ -425,6 +459,31 @@ namespace MadrasaSiddeeqiyahAPI.Services
                 StudyTips = DefaultStudyTips(level),
                 FollowUpSuggestions = DefaultFollowUps()
             };
+
+        /// <summary>
+        /// Returns a safe refusal when no verified knowledge entry matches the question.
+        /// Hardcoded content is never presented as verified Quran, Hadith, Tafsir, or scholarly knowledge.
+        /// </summary>
+        private static IslamicAiAnswerDto BuildUnsupportedContentResponse(string level, string requestedTopic)
+        {
+            var resolvedTopic = string.IsNullOrWhiteSpace(requestedTopic) ? "Islamic Guidance & Study" : requestedTopic;
+            return new IslamicAiAnswerDto
+            {
+                Answer =
+                    "Assalamu Alaikum. I do not have verified source material to answer your question about \"" +
+                    resolvedTopic + "\". " +
+                    "This response is generated from a built-in development knowledge base and is NOT verified Islamic scholarship. " +
+                    "Please consult a qualified Mufti, Imam, or Madrasa Siddeeqiyah teacher for authoritative guidance on this topic.",
+                Topic = resolvedTopic,
+                Level = level,
+                ProviderMode = "Built-in Development Knowledge Base — TEST DATA ONLY · Not Verified Scholarship",
+                UsedExternalAi = false,
+                SafetyFiltered = false,
+                Citations = new List<string> { "No verified source matched" },
+                StudyTips = DefaultStudyTips(level),
+                FollowUpSuggestions = DefaultFollowUps()
+            };
+        }
 
         private static string SanitizeText(string input)
         {

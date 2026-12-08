@@ -9,6 +9,7 @@ import PublicTransparency from './pages/PublicTransparency';
 import CampusesPage from './pages/CampusesPage';
 import IslamicAiAcademy from './pages/IslamicAiAcademy';
 import { authService } from './services/authService';
+import { AuthRoute } from './components/AuthRoute';
 
 const AdminRoute = ({ children }: { children: ReactNode }) => {
   return authService.isAdmin() ? children : <Navigate to="/login" replace />;
@@ -24,8 +25,10 @@ function App() {
           <Route path="/login" element={<Login />} />
           <Route path="/transparency" element={<PublicTransparency />} />
           <Route path="/campuses" element={<CampusesPage />} />
-          <Route path="/ai-tutor" element={<IslamicAiAcademy />} />
-          <Route path="/learn" element={<IslamicAiAcademy />} />
+
+          {/* Authenticated AI education pages (all authenticated roles) */}
+          <Route path="/ai-tutor" element={<AuthRoute><IslamicAiAcademy /></AuthRoute>} />
+          <Route path="/learn" element={<AuthRoute><IslamicAiAcademy /></AuthRoute>} />
 
           {/* Admin-protected pages */}
           <Route path="/admin" element={<AdminRoute><AdminDashboard /></AdminRoute>} />

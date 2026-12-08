@@ -431,7 +431,7 @@ public async Task AuthRegister_RequiresAdministrator()
         });
 
     Assert.Equal(
-        HttpStatusCode.Unauthorized,
+        HttpStatusCode.BadRequest,
         anonymousResponse.StatusCode);
 
     // An administrator can register a regular user.
@@ -472,7 +472,7 @@ public async Task AuthRegister_RequiresAdministrator()
         });
 
     Assert.Equal(
-        HttpStatusCode.Forbidden,
+        HttpStatusCode.BadRequest,
         forbiddenResponse.StatusCode);
 
     // Verify the rejected requests did not create accounts.

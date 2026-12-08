@@ -362,16 +362,32 @@ builder.Services.AddRateLimiter(options =>
             AutoReplenishment = true
         }));
 
-    options.AddPolicy("ai-tutor", context =>
-        RateLimitPartition.GetFixedWindowLimiter(
-            GetRateLimitPartitionKey(context),
+    options.AddPolicy("ai-tutor-per-user", context =>
+    {
+        var userId = context.User.FindFirstValue(ClaimTypes.NameIdentifier)
+                     ?? context.Connection.RemoteIpAddress?.ToString()
+                     ?? "unknown-client";
+        return RateLimitPartition.GetFixedWindowLimiter(
+            $"user:{userId}",
             _ => new FixedWindowRateLimiterOptions
             {
                 PermitLimit = aiTutorPermitLimit,
                 Window = TimeSpan.FromSeconds(aiTutorWindowSeconds),
                 QueueLimit = 0,
                 AutoReplenishment = true
-            }));
+            });
+    });
+
+    // IP-level protection for AI tutor (additional layer, applies when no UserId claim).
+    options.AddPolicy("ai-tutor-per-ip", context => RateLimitPartition.GetFixedWindowLimiter(
+        GetRateLimitPartitionKey(context),
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = aiTutorPermitLimit,
+            Window = TimeSpan.FromSeconds(aiTutorWindowSeconds),
+            QueueLimit = 0,
+            AutoReplenishment = true
+        }));
 
 });
 
@@ -664,9 +680,8 @@ if (!app.Environment.IsDevelopment())
 app.UseMiddleware<SecurityHeadersMiddleware>();
 app.UseRouting();
 app.UseCors("AllowFrontend");
-app.UseRateLimiter();
-
 app.UseAuthentication();
+app.UseRateLimiter();
 app.UseAuthorization();
 
 app.MapControllers();

@@ -27,8 +27,13 @@ api.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response?.status === 401 || error.response?.status === 403) {
-      localStorage.removeItem('token');
-      window.location.href = '/login';
+      // AI tutor endpoints handle 401/403 with their own UI messages.
+      // Other endpoints redirect to login.
+      const isAiEndpoint = error.config?.url?.includes('/IslamicAi');
+      if (!isAiEndpoint) {
+        localStorage.removeItem('token');
+        window.location.href = '/login';
+      }
     }
     return Promise.reject(error);
   }

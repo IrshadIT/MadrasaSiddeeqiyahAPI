@@ -3,12 +3,13 @@ using MadrasaSiddeeqiyahAPI.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using System.Security.Claims;
 
 namespace MadrasaSiddeeqiyahAPI.Controllers
 {
     [Route("api/[controller]")]
     [ApiController]
-    [AllowAnonymous]
+    [Authorize]
     public sealed class IslamicAiController : ControllerBase
     {
         private readonly IIslamicAiTutorService _aiTutorService;
@@ -19,23 +20,27 @@ namespace MadrasaSiddeeqiyahAPI.Controllers
         }
 
         /// <summary>
-        /// Public Islamic Education AI Tutor endpoint for students and visitors.
-        /// Protected by rate limiting and input/prompt-injection guardrails.
+        /// Authenticated Islamic Education AI Tutor endpoint for students, teachers, and administrators.
+        /// Protected by per-user rate limiting keyed by authenticated UserId from JWT claims,
+        /// with IP-level protection as an additional fallback layer.
         /// </summary>
         [HttpPost("ask")]
-        [EnableRateLimiting("ai-tutor")]
+        [Authorize(Roles = "User,Student,Teacher,Admin")]
+        [EnableRateLimiting("ai-tutor-per-user")]
         public async Task<ActionResult<IslamicAiAnswerDto>> Ask(
             [FromBody] IslamicAiQuestionRequest request,
             CancellationToken cancellationToken)
         {
-            var answer = await _aiTutorService.AskAsync(request, cancellationToken);
+            var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            var answer = await _aiTutorService.AskAsync(request, userId, cancellationToken);
             return Ok(answer);
         }
 
         /// <summary>
-        /// Structured Islamic Education curriculum modules (Quran, Tajweed, Fiqh, Hadith, Seerah, Duas, Hifz).
+        /// Public curriculum catalogue. No private records; intended as public educational content.
         /// </summary>
         [HttpGet("curriculum")]
+        [AllowAnonymous]
         public ActionResult<IReadOnlyList<IslamicCurriculumModuleDto>> GetCurriculum()
         {
             return Ok(_aiTutorService.GetCurriculum());
@@ -45,7 +50,8 @@ namespace MadrasaSiddeeqiyahAPI.Controllers
         /// Interactive Islamic Knowledge Quiz generator by topic and level.
         /// </summary>
         [HttpPost("quiz")]
-        [EnableRateLimiting("ai-tutor")]
+        [Authorize(Roles = "User,Student,Teacher,Admin")]
+        [EnableRateLimiting("ai-tutor-per-user")]
         public ActionResult<IslamicQuizResponseDto> GenerateQuiz([FromBody] IslamicQuizRequest request)
         {
             return Ok(_aiTutorService.GenerateQuiz(request ?? new IslamicQuizRequest()));

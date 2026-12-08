@@ -114,13 +114,13 @@ const IslamicAiAcademy: React.FC = () => {
     {
       id: 'welcome',
       role: 'assistant',
-      text: 'Assalamu Alaikum wa Rahmatullahi wa Barakatuh! Welcome to Madrasa Siddeeqiyah’s 100% Free Islamic Education AI Tutor. Any student, parent, or visitor can ask questions about the Noble Quran, Tajweed, Hifz methodology, Wudu & Salah, Hadith, Seerah, Duas, and Arabic.',
+      text: 'Assalamu Alaikum wa Rahmatullahi wa Barakatuh! Welcome to Madrasa Siddeeqiyah’s AI Islamic Tutor. Please log in to ask questions about the Noble Quran, Tajweed, Hifz methodology, Wudu & Salah, Hadith, Seerah, Duas, and Arabic.',
       structured: {
         answer:
-          'Assalamu Alaikum wa Rahmatullahi wa Barakatuh! Welcome to Madrasa Siddeeqiyah’s 100% Free Islamic Education AI Tutor. Any student, parent, or visitor can ask questions about the Noble Quran, Tajweed, Hifz methodology, Wudu & Salah, Hadith, Seerah, Duas, and Arabic.',
+          'Assalamu Alaikum wa Rahmatullahi wa Barakatuh! Welcome to Madrasa Siddeeqiyah’s AI Islamic Tutor. Please log in to ask questions about the Noble Quran, Tajweed, Hifz methodology, Wudu & Salah, Hadith, Seerah, Duas, and Arabic.',
         topic: 'Islamic Education',
         level: 'Beginner',
-        providerMode: 'Hybrid Free Islamic Scholar Engine',
+        providerMode: 'Built-in Islamic Scholar Engine (Free · Offline Ready)',
         usedExternalAi: false,
         safetyFiltered: false,
         scriptBlock: {
@@ -129,8 +129,8 @@ const IslamicAiAcademy: React.FC = () => {
           translation: 'My Lord, increase me in knowledge.',
           reference: 'Surah Ta-Ha (20:114)',
         },
-        citations: ['Quran 20:114', 'Sahih al-Bukhari #5027'],
-        studyTips: ['Pick a topic chip or ask any Islamic question in your own words below.'],
+        citations: ['Quran 20:114'],
+        studyTips: ['Please log in to start using the AI tutor.'],
         followUpSuggestions: STARTER_PROMPTS.slice(0, 3),
         disclaimer:
           'Educational guidance from Quran and Sunnah sources. For personal jurisprudential rulings (Fatwa), consult a qualified Mufti or Madrasa scholar.',
@@ -219,11 +219,21 @@ const IslamicAiAcademy: React.FC = () => {
       };
       setMessages((prev) => [...prev, assistantMsg]);
     } catch (err: unknown) {
-      let friendly = 'Unable to reach the AI Tutor service right now. Please try again shortly.';
-      if (isAxiosError(err) && err.response?.status === 429) {
-        friendly = 'Too many AI questions in a short burst. Please wait a few seconds and try again.';
+      if (isAxiosError(err)) {
+        const status = err.response?.status;
+        if (status === 401) {
+          setErrorMsg('Session expired. Please log in again.');
+          setTimeout(() => { window.location.href = '/login'; }, 1000);
+        } else if (status === 403) {
+          setErrorMsg('Access denied. Your account does not have permission to use the AI tutor.');
+        } else if (status === 429) {
+          setErrorMsg('Too many AI questions in a short burst. Please wait a few seconds and try again.');
+        } else {
+          setErrorMsg('Unable to reach the AI Tutor service right now. Please try again shortly.');
+        }
+      } else {
+        setErrorMsg('Unable to reach the AI Tutor service right now. Please try again shortly.');
       }
-      setErrorMsg(friendly);
     } finally {
       setLoading(false);
     }
@@ -241,8 +251,22 @@ const IslamicAiAcademy: React.FC = () => {
       if (Array.isArray(res.questions) && res.questions.length > 0) {
         setQuizQuestions(res.questions);
       }
-    } catch {
-      setQuizQuestions(FALLBACK_QUIZ);
+    } catch (err: unknown) {
+      if (isAxiosError(err)) {
+        const status = err.response?.status;
+        if (status === 401) {
+          setErrorMsg('Session expired. Please log in again.');
+          setTimeout(() => { window.location.href = '/login'; }, 1000);
+        } else if (status === 403) {
+          setErrorMsg('Access denied. Your account does not have permission to use the AI quiz.');
+        } else if (status === 429) {
+          setErrorMsg('Too many quiz requests in a short burst. Please wait a few seconds and try again.');
+        } else {
+          setQuizQuestions(FALLBACK_QUIZ);
+        }
+      } else {
+        setQuizQuestions(FALLBACK_QUIZ);
+      }
     } finally {
       setQuizLoading(false);
     }
@@ -303,7 +327,7 @@ const IslamicAiAcademy: React.FC = () => {
           <div className="lg:col-span-7 space-y-5">
             <div className="flex flex-wrap items-center gap-2.5">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 border border-emerald-400/30 px-3.5 py-1 text-xs font-bold text-emerald-300">
-                <Sparkles className="w-3.5 h-3.5 text-amber-300" /> 100% Free AI For All Students & Visitors
+                <Sparkles className="w-3.5 h-3.5 text-amber-300" /> AI Tutor For Authenticated Students
               </span>
               <span className="inline-flex items-center gap-1.5 rounded-full bg-sky-500/15 border border-sky-400/30 px-3 py-1 text-xs font-bold text-sky-300">
                 <ShieldCheck className="w-3.5 h-3.5" /> High-Security & Prompt-Guarded
@@ -472,10 +496,10 @@ const IslamicAiAcademy: React.FC = () => {
             <section className="lg:col-span-8 flex flex-col rounded-3xl border border-white/10 bg-white/5 backdrop-blur-xl shadow-2xl overflow-hidden min-h-[600px]">
               <div className="border-b border-white/10 px-5 py-3.5 bg-slate-950/50 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs font-bold text-emerald-300">
-                  <Lock className="w-3.5 h-3.5" /> Rate-Limited · Sanitized · Citations Included
+                  <Lock className="w-3.5 h-3.5" /> Authenticated · Rate-Limited · Sanitized · Citations Included
                 </div>
                 <span className="text-[11px] text-slate-400">
-                  Open to all students & visitors · Zero login required
+                  Log in to access the AI tutor
                 </span>
               </div>
 
